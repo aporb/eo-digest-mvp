@@ -1,0 +1,62 @@
+name: Manual Deployment
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+        - staging
+        - production
+      deploy_type:
+        description: 'Type of deployment'
+        required: true
+        default: 'full'
+        type: choice
+        options:
+        - full
+        - frontend-only
+        - api-only
+      
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          
+      - name: Install dependencies
+        run: npm ci
+        
+      - name: Build application
+        run: npm run build
+        env:
+          NODE_ENV: production
+          
+      - name: Run tests
+        run: npm test
+        
+      - name: Manual Deployment Notification
+        run: |
+          echo "🚀 Manual deployment triggered for ${{ github.event.inputs.environment }}"
+          echo "📦 Deployment type: ${{ github.event.inputs.deploy_type }}"
+          echo "✅ Build completed successfully"
+          echo "🔗 Ready for manual verification and deployment to Vercel"
+          
+      - name: Deployment Summary
+        run: |
+          echo "## Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Environment**: ${{ github.event.inputs.environment }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Type**: ${{ github.event.inputs.deploy_type }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: Build completed, ready for manual deployment" >> $GITHUB_STEP_SUMMARY
+          echo "- **Next Steps**: Manually deploy to Vercel with verified build" >> $GITHUB_STEP_SUMMARY

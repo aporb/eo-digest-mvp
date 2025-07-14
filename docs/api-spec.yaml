@@ -1,0 +1,1438 @@
+openapi: 3.0.3
+info:
+  title: EO-Digest API
+  description: |
+    Comprehensive API for Executive Order analysis using advanced AI capabilities.
+    
+    ## Features
+    - **AI-Powered Analysis**: Multiple analysis types including compliance, policy impact, and technical implementation
+    - **Bulk Processing**: Analyze multiple Executive Orders efficiently
+    - **Real-time Updates**: WebSocket support for live progress tracking
+    - **Quality Assurance**: Human review system with quality scoring
+    - **Rate Limiting**: Tiered rate limiting based on subscription plans
+    - **Comprehensive SDKs**: TypeScript SDK for easy integration
+    
+    ## Authentication
+    Use either JWT tokens or API keys for authentication:
+    ```
+    Authorization: Bearer <your-jwt-token>
+    Authorization: Bearer <your-api-key>
+    ```
+    
+    ## Rate Limits
+    - **Free**: 10 requests/minute, 1000 requests/day
+    - **Basic**: 50 requests/minute, 10000 requests/day
+    - **Pro**: 200 requests/minute, 50000 requests/day
+    - **Enterprise**: 1000 requests/minute, 500000 requests/day
+    
+    ## Error Handling
+    All errors follow the standard format:
+    ```json
+    {
+      "error": "Error message",
+      "details": "Additional details",
+      "code": "ERROR_CODE",
+      "timestamp": "2024-01-01T00:00:00Z"
+    }
+    ```
+  version: 1.0.0
+  contact:
+    name: EO-Digest Support
+    email: support@eo-digest.com
+    url: https://eo-digest.com/support
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  termsOfService: https://eo-digest.com/terms
+
+servers:
+  - url: https://api.eo-digest.com/api
+    description: Production server
+  - url: https://staging-api.eo-digest.com/api
+    description: Staging server
+  - url: http://localhost:3000/api
+    description: Local development server
+
+tags:
+  - name: Analysis
+    description: AI-powered Executive Order analysis
+  - name: Bulk Analysis
+    description: Batch processing of multiple Executive Orders
+  - name: Quality
+    description: Quality assurance and human review
+  - name: Providers
+    description: AI provider status and management
+  - name: Authentication
+    description: API key and user authentication
+
+paths:
+  /ai/analyze:
+    post:
+      tags: [Analysis]
+      summary: Analyze Executive Order
+      description: |
+        Initiate comprehensive AI analysis of an Executive Order.
+        
+        **Analysis Types:**
+        - `summary`: Executive summary and key points
+        - `govcon_impact`: Government contracting implications
+        - `compliance`: Regulatory compliance requirements
+        - `policy_analysis`: Policy context and stakeholder impact
+        - `technical_implementation`: Technical implementation requirements
+        
+        **Priority Levels:**
+        - `low`: Standard processing (lowest cost)
+        - `normal`: Regular processing (default)
+        - `high`: Faster processing (higher cost)
+        - `urgent`: Immediate processing (highest cost)
+      operationId: analyzeExecutiveOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - executiveOrderId
+              properties:
+                executiveOrderId:
+                  type: string
+                  description: Unique identifier of the Executive Order
+                  example: "eo-14028"
+                analysisTypes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [summary, govcon_impact, compliance, policy_analysis, technical_implementation]
+                  description: Types of analysis to perform
+                  default: ["summary", "govcon_impact", "compliance", "policy_analysis", "technical_implementation"]
+                priority:
+                  type: string
+                  enum: [low, normal, high, urgent]
+                  default: normal
+                  description: Processing priority level
+                useCache:
+                  type: boolean
+                  default: true
+                  description: Whether to use cached results if available
+                forceRegenerate:
+                  type: boolean
+                  default: false
+                  description: Force regeneration even if cached results exist
+                deadline:
+                  type: string
+                  format: date-time
+                  description: SLA deadline for completion
+                preferredProviders:
+                  type: array
+                  items:
+                    type: string
+                    enum: [openai, anthropic]
+                  description: Preferred AI providers
+                options:
+                  type: object
+                  properties:
+                    requireHumanReview:
+                      type: boolean
+                      description: Force human review regardless of quality
+                    maxCostPerAnalysis:
+                      type: number
+                      description: Maximum cost per analysis type
+                    streamResponse:
+                      type: boolean
+                      description: Enable streaming response
+      responses:
+        '201':
+          description: Analysis initiated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Executive Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '408':
+          description: Analysis timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Recent analysis exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+        '503':
+          description: AI providers unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [Analysis]
+      summary: Get analysis status
+      description: Get status of analysis jobs or list active jobs
+      operationId: getAnalysisStatus
+      parameters:
+        - name: jobId
+          in: query
+          description: Specific job ID to check
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Analysis status retrieved
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/JobStatus'
+                  - $ref: '#/components/schemas/ActiveJobs'
+        '404':
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Analysis]
+      summary: Cancel analysis job
+      description: Cancel an active analysis job
+      operationId: cancelAnalysisJob
+      parameters:
+        - name: jobId
+          in: query
+          required: true
+          description: Job ID to cancel
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job cancelled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  jobId:
+                    type: string
+        '400':
+          description: Cannot cancel job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /ai/bulk-analyze:
+    post:
+      tags: [Bulk Analysis]
+      summary: Bulk analyze Executive Orders
+      description: |
+        Analyze multiple Executive Orders in batch with advanced scheduling and optimization.
+        
+        **Batch Features:**
+        - Parallel processing with configurable concurrency
+        - Priority-based scheduling
+        - Cost budgeting and optimization
+        - Failure handling strategies
+        - Progress tracking and notifications
+        
+        **Delivery Options:**
+        - JSON format for API consumption
+        - CSV format for data analysis
+        - PDF format for human review
+        - Webhook notifications
+        - Email delivery
+      operationId: bulkAnalyzeExecutiveOrders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - executiveOrders
+              properties:
+                executiveOrders:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required:
+                      - id
+                    properties:
+                      id:
+                        type: string
+                        description: Executive Order ID
+                      title:
+                        type: string
+                        description: Executive Order title
+                      priority:
+                        type: string
+                        enum: [low, normal, high, urgent]
+                        default: normal
+                analysisTypes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [summary, govcon_impact, compliance, policy_analysis, technical_implementation]
+                  description: Types of analysis to perform
+                batchOptions:
+                  type: object
+                  properties:
+                    priority:
+                      type: string
+                      enum: [low, normal, high, urgent]
+                      default: normal
+                      description: Overall batch priority
+                    maxConcurrency:
+                      type: integer
+                      minimum: 1
+                      maximum: 10
+                      default: 5
+                      description: Maximum parallel processing
+                    timeoutPerEO:
+                      type: integer
+                      minimum: 60000
+                      maximum: 1200000
+                      default: 300000
+                      description: Timeout per Executive Order (ms)
+                    costBudget:
+                      type: number
+                      minimum: 0
+                      description: Maximum cost budget for batch
+                    notificationWebhook:
+                      type: string
+                      format: uri
+                      description: Webhook URL for notifications
+                    failureStrategy:
+                      type: string
+                      enum: [abort, continue, retry]
+                      default: continue
+                      description: How to handle individual failures
+                delivery:
+                  type: object
+                  properties:
+                    format:
+                      type: string
+                      enum: [json, csv, pdf]
+                      default: json
+                      description: Output format
+                    webhook:
+                      type: string
+                      format: uri
+                      description: Webhook URL for delivery
+                    email:
+                      type: string
+                      format: email
+                      description: Email for delivery
+      responses:
+        '201':
+          description: Bulk analysis initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkAnalysisResult'
+        '400':
+          description: Invalid request or budget exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Some Executive Orders not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+    get:
+      tags: [Bulk Analysis]
+      summary: Get bulk analysis status
+      description: Get status of batch analysis or list user's batches
+      operationId: getBulkAnalysisStatus
+      parameters:
+        - name: batchId
+          in: query
+          description: Specific batch ID to check
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Batch status retrieved
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/BatchStatus'
+                  - $ref: '#/components/schemas/UserBatches'
+        '404':
+          description: Batch not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Bulk Analysis]
+      summary: Cancel bulk analysis
+      description: Cancel an active batch analysis
+      operationId: cancelBulkAnalysis
+      parameters:
+        - name: batchId
+          in: query
+          required: true
+          description: Batch ID to cancel
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Batch cancelled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  batchId:
+                    type: string
+                  cancelled:
+                    type: integer
+                    description: Number of jobs cancelled
+                  refund:
+                    type: number
+                    description: Refund amount
+
+  /ai/analysis-status/{jobId}:
+    get:
+      tags: [Analysis]
+      summary: Get detailed job status
+      description: Get comprehensive status information for a specific analysis job
+      operationId: getDetailedJobStatus
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          description: Job ID to check
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Detailed job status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailedJobStatus'
+        '404':
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [Analysis]
+      summary: Update analysis job
+      description: Update job settings or trigger actions like retry
+      operationId: updateAnalysisJob
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          description: Job ID to update
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum: [retry, cancel, priority_boost]
+                  description: Action to perform
+                options:
+                  type: object
+                  properties:
+                    analysisTypes:
+                      type: array
+                      items:
+                        type: string
+                      description: Analysis types to retry
+                    priority:
+                      type: string
+                      enum: [low, normal, high, urgent]
+                      description: New priority level
+                    deadline:
+                      type: string
+                      format: date-time
+                      description: New deadline
+      responses:
+        '200':
+          description: Job updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  jobId:
+                    type: string
+        '400':
+          description: Invalid action or job state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Analysis]
+      summary: Delete analysis job
+      description: Delete job and all associated results
+      operationId: deleteAnalysisJob
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          description: Job ID to delete
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  jobId:
+                    type: string
+                  deletedAnalyses:
+                    type: integer
+
+  /ai/quality/review:
+    post:
+      tags: [Quality]
+      summary: Submit human review
+      description: |
+        Submit a human review for analysis quality improvement.
+        
+        **Review Process:**
+        1. Rate the analysis quality (1-5 stars)
+        2. Provide detailed feedback
+        3. Suggest corrections if needed
+        4. Recommend follow-up actions
+        5. System learns from feedback
+        
+        **Rating Scale:**
+        - 1: Poor quality, major issues
+        - 2: Below average, needs improvement
+        - 3: Average quality, minor issues
+        - 4: Good quality, meets expectations
+        - 5: Excellent quality, exceeds expectations
+      operationId: submitQualityReview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - jobId
+                - analysisType
+                - review
+              properties:
+                jobId:
+                  type: string
+                  description: Job ID being reviewed
+                analysisType:
+                  type: string
+                  enum: [summary, govcon_impact, compliance, policy_analysis, technical_implementation]
+                  description: Type of analysis being reviewed
+                review:
+                  type: object
+                  required:
+                    - rating
+                    - feedback
+                  properties:
+                    rating:
+                      type: integer
+                      minimum: 1
+                      maximum: 5
+                      description: Quality rating (1-5)
+                    feedback:
+                      type: string
+                      minLength: 10
+                      maxLength: 2000
+                      description: Detailed feedback
+                    corrections:
+                      type: object
+                      description: Suggested corrections
+                    tags:
+                      type: array
+                      items:
+                        type: string
+                      description: Categorization tags
+                    recommendedActions:
+                      type: array
+                      items:
+                        type: string
+                        enum: [regenerate, manual_edit, escalate, approve]
+                      description: Recommended follow-up actions
+                metadata:
+                  type: object
+                  properties:
+                    reviewerRole:
+                      type: string
+                      enum: [analyst, subject_matter_expert, quality_assurance, manager]
+                      description: Role of the reviewer
+                    timeSpent:
+                      type: number
+                      description: Time spent on review (minutes)
+                    difficulty:
+                      type: string
+                      enum: [easy, medium, hard]
+                      description: Review difficulty
+                    confidence:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                      description: Reviewer confidence level
+      responses:
+        '201':
+          description: Review submitted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResult'
+        '400':
+          description: Invalid review data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Analysis not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Analysis already reviewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [Quality]
+      summary: Get quality reviews
+      description: Get reviews with filtering and pagination
+      operationId: getQualityReviews
+      parameters:
+        - name: jobId
+          in: query
+          description: Filter by job ID
+          schema:
+            type: string
+        - name: analysisType
+          in: query
+          description: Filter by analysis type
+          schema:
+            type: string
+            enum: [summary, govcon_impact, compliance, policy_analysis, technical_implementation]
+        - name: status
+          in: query
+          description: Filter by review status
+          schema:
+            type: string
+            enum: [pending, in_progress, completed, escalated]
+        - name: rating
+          in: query
+          description: Filter by rating
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: limit
+          in: query
+          description: Number of results per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Pagination offset
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Reviews retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewList'
+
+  /ai/providers/status:
+    get:
+      tags: [Providers]
+      summary: Get AI provider status
+      description: |
+        Get health and performance status of AI providers.
+        
+        **Provider Health Levels:**
+        - `healthy`: All systems operational
+        - `degraded`: Some issues, reduced performance
+        - `unhealthy`: Significant issues, high error rates
+        - `unavailable`: Provider not accessible
+        
+        **Performance Metrics:**
+        - Response latency
+        - Error rates
+        - Rate limit status
+        - Cost tracking
+        - Model availability
+      operationId: getProviderStatus
+      parameters:
+        - name: provider
+          in: query
+          description: Specific provider to check
+          schema:
+            type: string
+            enum: [openai, anthropic]
+        - name: detailed
+          in: query
+          description: Include detailed performance metrics
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Provider status retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderStatus'
+    post:
+      tags: [Providers]
+      summary: Trigger provider health check
+      description: Manually trigger health checks for AI providers
+      operationId: triggerProviderHealthCheck
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider:
+                  type: string
+                  enum: [openai, anthropic]
+                  description: Specific provider to check
+                fullCheck:
+                  type: boolean
+                  default: false
+                  description: Perform comprehensive health check
+      responses:
+        '200':
+          description: Health check completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  checks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProviderHealthCheck'
+                  timestamp:
+                    type: string
+                    format: date-time
+
+components:
+  schemas:
+    AnalysisResult:
+      type: object
+      required:
+        - success
+        - jobId
+        - executiveOrder
+        - analysis
+        - metadata
+      properties:
+        success:
+          type: boolean
+        jobId:
+          type: string
+        executiveOrder:
+          $ref: '#/components/schemas/ExecutiveOrder'
+        analysis:
+          type: object
+          properties:
+            results:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/AIAnalysisResult'
+            quality:
+              $ref: '#/components/schemas/QualityScore'
+            performance:
+              $ref: '#/components/schemas/PerformanceMetrics'
+            humanReview:
+              type: object
+              properties:
+                required:
+                  type: boolean
+                reasons:
+                  type: array
+                  items:
+                    type: string
+        metadata:
+          type: object
+          properties:
+            timestamp:
+              type: string
+              format: date-time
+            userId:
+              type: string
+            analysisEngine:
+              type: string
+            slaDeadline:
+              type: string
+              format: date-time
+
+    BulkAnalysisResult:
+      type: object
+      required:
+        - success
+        - batch
+        - tracking
+      properties:
+        success:
+          type: boolean
+        batch:
+          type: object
+          properties:
+            id:
+              type: string
+            status:
+              type: string
+            progress:
+              type: number
+            executiveOrders:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExecutiveOrder'
+            estimates:
+              $ref: '#/components/schemas/CostEstimate'
+            startedAt:
+              type: string
+              format: date-time
+            estimatedCompletion:
+              type: string
+              format: date-time
+        tracking:
+          type: object
+          properties:
+            statusUrl:
+              type: string
+            websocketUrl:
+              type: string
+
+    JobStatus:
+      type: object
+      properties:
+        jobId:
+          type: string
+        status:
+          type: string
+          enum: [pending, processing, completed, failed]
+        progress:
+          type: number
+          minimum: 0
+          maximum: 100
+        analysisTypes:
+          type: array
+          items:
+            type: string
+        completedTypes:
+          type: array
+          items:
+            type: string
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        slaDeadline:
+          type: string
+          format: date-time
+        slaCompliant:
+          type: boolean
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+        retryCount:
+          type: integer
+
+    DetailedJobStatus:
+      allOf:
+        - $ref: '#/components/schemas/JobStatus'
+        - type: object
+          properties:
+            executiveOrder:
+              $ref: '#/components/schemas/ExecutiveOrder'
+            quality:
+              $ref: '#/components/schemas/QualityScore'
+            performance:
+              type: object
+              properties:
+                processingTime:
+                  type: number
+                estimatedCompletion:
+                  type: string
+                  format: date-time
+            results:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/AIAnalysisResult'
+
+    AIAnalysisResult:
+      type: object
+      required:
+        - content
+        - keyPoints
+        - confidenceScore
+        - metadata
+      properties:
+        content:
+          type: string
+        keyPoints:
+          type: array
+          items:
+            type: string
+        confidenceScore:
+          type: number
+          minimum: 0
+          maximum: 1
+        businessImplications:
+          type: object
+          properties:
+            opportunities:
+              type: array
+              items:
+                type: string
+            risks:
+              type: array
+              items:
+                type: string
+            actionItems:
+              type: array
+              items:
+                type: string
+            timeline:
+              type: string
+        complianceRequirements:
+          type: object
+          properties:
+            mandatory:
+              type: array
+              items:
+                type: string
+            recommended:
+              type: array
+              items:
+                type: string
+            deadlines:
+              type: array
+              items:
+                type: object
+                properties:
+                  requirement:
+                    type: string
+                  deadline:
+                    type: string
+                  criticality:
+                    type: string
+                    enum: [high, medium, low]
+        metadata:
+          type: object
+          properties:
+            modelUsed:
+              type: string
+            processingTimeMs:
+              type: number
+            tokenUsage:
+              type: object
+              properties:
+                input:
+                  type: number
+                output:
+                  type: number
+                cost:
+                  type: number
+            qualityScore:
+              type: number
+            reviewRequired:
+              type: boolean
+
+    QualityScore:
+      type: object
+      properties:
+        overall:
+          type: number
+          minimum: 0
+          maximum: 1
+        completeness:
+          type: number
+          minimum: 0
+          maximum: 1
+        accuracy:
+          type: number
+          minimum: 0
+          maximum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        coherence:
+          type: number
+          minimum: 0
+          maximum: 1
+        timeliness:
+          type: number
+          minimum: 0
+          maximum: 1
+        requiresHumanReview:
+          type: boolean
+        reviewReasons:
+          type: array
+          items:
+            type: string
+
+    PerformanceMetrics:
+      type: object
+      properties:
+        processingTime:
+          type: number
+        totalCost:
+          type: number
+        slaCompliant:
+          type: boolean
+        providerUsage:
+          type: object
+          additionalProperties:
+            type: number
+
+    ExecutiveOrder:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        documentNumber:
+          type: string
+        publicationDate:
+          type: string
+          format: date
+        president:
+          type: string
+
+    ReviewResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        review:
+          type: object
+          properties:
+            id:
+              type: string
+            status:
+              type: string
+            rating:
+              type: integer
+            submittedAt:
+              type: string
+              format: date-time
+            impact:
+              type: object
+        analysis:
+          type: object
+          properties:
+            id:
+              type: string
+            executiveOrder:
+              $ref: '#/components/schemas/ExecutiveOrder'
+            updatedQuality:
+              $ref: '#/components/schemas/QualityScore'
+        nextSteps:
+          type: array
+          items:
+            type: string
+
+    ReviewList:
+      type: object
+      properties:
+        reviews:
+          type: array
+          items:
+            type: object
+        pagination:
+          type: object
+          properties:
+            total:
+              type: integer
+            limit:
+              type: integer
+            offset:
+              type: integer
+            hasMore:
+              type: boolean
+        stats:
+          type: object
+          properties:
+            totalReviews:
+              type: integer
+            averageRating:
+              type: number
+            reviewsByType:
+              type: object
+              additionalProperties:
+                type: integer
+
+    ProviderStatus:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderHealthCheck'
+        overall:
+          type: object
+          properties:
+            healthy:
+              type: integer
+            degraded:
+              type: integer
+            unhealthy:
+              type: integer
+            unavailable:
+              type: integer
+        recommendations:
+          type: array
+          items:
+            type: string
+
+    ProviderHealthCheck:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic]
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy, unavailable]
+        latency:
+          type: number
+        errorRate:
+          type: number
+        lastChecked:
+          type: string
+          format: date-time
+        models:
+          type: array
+          items:
+            type: object
+            properties:
+              model:
+                type: string
+              available:
+                type: boolean
+              latency:
+                type: number
+              errorRate:
+                type: number
+        rateLimit:
+          type: object
+          properties:
+            remaining:
+              type: integer
+            resetTime:
+              type: string
+              format: date-time
+            dailyUsage:
+              type: integer
+            dailyLimit:
+              type: integer
+        cost:
+          type: object
+          properties:
+            currentMonth:
+              type: number
+            previousMonth:
+              type: number
+            estimatedTotal:
+              type: number
+
+    CostEstimate:
+      type: object
+      properties:
+        totalCost:
+          type: number
+        costPerEO:
+          type: number
+        estimatedTime:
+          type: number
+        breakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              analysisType:
+                type: string
+              cost:
+                type: number
+              timeMinutes:
+                type: number
+        recommendations:
+          type: array
+          items:
+            type: string
+
+    ActiveJobs:
+      type: object
+      properties:
+        activeJobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobStatus'
+        stats:
+          type: object
+          properties:
+            totalProcessed:
+              type: integer
+            averageTime:
+              type: number
+            successRate:
+              type: number
+
+    BatchStatus:
+      type: object
+      properties:
+        batchId:
+          type: string
+        status:
+          type: string
+        progress:
+          type: number
+        completed:
+          type: integer
+        failed:
+          type: integer
+        total:
+          type: integer
+        executiveOrders:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExecutiveOrder'
+        performance:
+          type: object
+          properties:
+            averageTimePerEO:
+              type: number
+            totalCost:
+              type: number
+            successRate:
+              type: number
+
+    UserBatches:
+      type: object
+      properties:
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchStatus'
+        stats:
+          type: object
+          properties:
+            totalBatches:
+              type: integer
+            completedBatches:
+              type: integer
+            failedBatches:
+              type: integer
+            totalEOsProcessed:
+              type: integer
+            totalCost:
+              type: number
+            averageQuality:
+              type: number
+
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error message
+        message:
+          type: string
+          description: Detailed error description
+        details:
+          type: object
+          description: Additional error details
+        code:
+          type: string
+          description: Error code
+        timestamp:
+          type: string
+          format: date-time
+        help:
+          type: string
+          description: Help text for resolving the error
+        suggestion:
+          type: string
+          description: Suggested action
+
+    RateLimitError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            details:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                remaining:
+                  type: integer
+                resetTime:
+                  type: integer
+                retryAfter:
+                  type: integer
+                tier:
+                  type: string
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: JWT token or API key authentication
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key authentication
+
+  responses:
+    UnauthorizedError:
+      description: Authentication information is missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ForbiddenError:
+      description: Access denied due to insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFoundError:
+      description: The requested resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimitError:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RateLimitError'
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+x-tagGroups:
+  - name: Core APIs
+    tags:
+      - Analysis
+      - Bulk Analysis
+  - name: Quality & Management
+    tags:
+      - Quality
+      - Providers
+  - name: Authentication
+    tags:
+      - Authentication
