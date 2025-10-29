@@ -63,11 +63,11 @@ export function sanitizeRedirectUrl(url: string, fallback = '/'): string {
   
   // Encode quotes to prevent attribute-based XSS
   cleaned = cleaned.replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-  
-  if (isValidRedirectUrl(cleaned, fallback)) {
+
+  if (isValidRedirectUrl(cleaned)) {
     return cleaned
   }
-  
+
   return fallback
 }
 
@@ -122,12 +122,20 @@ export class URLSecurityValidator {
   }
   
   validateRedirect(url: string): { isValid: boolean; sanitizedUrl: string } {
-    const sanitizedUrl = sanitizeRedirectUrl(url)
-    const isValid = isValidRedirectUrl(sanitizedUrl)
-    
+    if (!url || typeof url !== 'string') {
+      return { isValid: false, sanitizedUrl: '/' }
+    }
+
+    // Clean the URL (same logic as sanitizeRedirectUrl)
+    let cleaned = url.replace(/[<>]/g, '')
+    cleaned = cleaned.replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+
+    // Check if the cleaned URL is valid
+    const isValid = isValidRedirectUrl(cleaned)
+
     return {
       isValid,
-      sanitizedUrl: isValid ? sanitizedUrl : '/'
+      sanitizedUrl: isValid ? cleaned : '/'
     }
   }
   

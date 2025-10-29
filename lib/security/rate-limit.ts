@@ -59,16 +59,14 @@ export const RATE_LIMIT_CONFIGS = {
  */
 function generateKey(request: NextRequest, prefix = 'rate_limit'): string {
   // Use IP address as primary identifier
-  const ip = request.ip || 
-    request.headers.get('x-forwarded-for')?.split(',')[0] || 
-    request.headers.get('x-real-ip') || 
+  const ip = request.ip ||
+    request.headers.get('x-forwarded-for')?.split(',')[0] ||
+    request.headers.get('x-real-ip') ||
     'unknown'
-  
-  // Include user agent for additional fingerprinting
-  const userAgent = request.headers.get('user-agent') || 'unknown'
-  const userAgentHash = Buffer.from(userAgent).toString('base64').slice(0, 8)
-  
-  return `${prefix}:${ip}:${userAgentHash}`
+
+  // Note: We intentionally do NOT include user agent in the key
+  // to prevent attackers from bypassing rate limits by changing their user agent
+  return `${prefix}:${ip}`
 }
 
 /**
@@ -243,6 +241,13 @@ export function getRateLimitHeaders(result: {
  * Export singleton instance
  */
 export const rateLimiter = new AdvancedRateLimiter()
+
+/**
+ * Reset rate limit stores (for testing)
+ */
+export function resetRateLimitStore(): void {
+  rateLimitStore.clear()
+}
 
 /**
  * Utility function to apply rate limiting to API routes
