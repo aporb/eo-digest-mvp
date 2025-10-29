@@ -115,6 +115,7 @@ function validateWebhookSignature(request: NextRequest, body: string): boolean {
  * Manual trigger endpoint for EO analysis pipeline
  */
 export async function POST(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     await initializeServices()
     

@@ -24,8 +24,11 @@ const analyzeRequestSchema = z.object({
 })
 
 
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 // POST /api/ai/analyze - Initiate comprehensive AI analysis
 export async function POST(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async () => {
   try {
     // Verify authentication
     const supabase = createClient()
@@ -225,6 +228,7 @@ export async function POST(request: NextRequest) {
 
 // GET /api/ai/analyze?jobId=... - Get analysis job status
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     // Verify authentication
     const supabase = createClient()

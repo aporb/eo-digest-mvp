@@ -7,7 +7,10 @@ import { monitoringManager } from '@/lib/monitoring'
  * GET /api/monitoring/alerts
  * Returns current system alerts
  */
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     // Initialize monitoring if not already done
     if (!monitoringManager.isReady()) {

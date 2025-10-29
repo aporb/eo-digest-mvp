@@ -16,11 +16,14 @@ const updateEOSchema = z.object({
   message: "At least one field must be provided for update"
 })
 
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 // GET /api/executive-orders/[id] - Get single Executive Order
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     const { id } = await params
 
@@ -146,6 +149,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     // Verify authentication
     const supabase = createClient()

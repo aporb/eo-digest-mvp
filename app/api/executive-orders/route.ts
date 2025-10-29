@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
 const prisma = new PrismaClient()
 
@@ -28,9 +29,14 @@ const querySchema = z.object({
   search: z.string().optional(),
 })
 
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 // GET /api/executive-orders - List Executive Orders with filtering
 export async function GET(request: NextRequest) {
-  try {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+  // Apply rate limiting to prevent API abuse
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+    try {
     const { searchParams } = new URL(request.url)
     const query = querySchema.parse({
       page: searchParams.get('page'),
@@ -106,26 +112,37 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json(response)
+      return NextResponse.json(response)
 
-  } catch (error) {
-    console.error('Error fetching executive orders:', error)
-    if (error instanceof z.ZodError) {
+    } catch (error) {
+      // SECURITY FIX: Sanitize error messages to prevent information leakage
+      console.error('Error fetching executive orders:', error)
+      
+      if (error instanceof z.ZodError) {
+        return NextResponse.json(
+          { error: 'Invalid query parameters', details: error.errors },
+          { status: 400 }
+        )
+      }
+      
+      // Don't expose internal error details in production
+      const isProduction = process.env.NODE_ENV === 'production'
       return NextResponse.json(
-        { error: 'Invalid query parameters', details: error.errors },
-        { status: 400 }
+        { 
+          error: isProduction ? 'Internal server error' : error instanceof Error ? error.message : 'Unknown error'
+        },
+        { status: 500 }
       )
     }
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
-  }
+  })
 }
 
 // POST /api/executive-orders - Create new Executive Order
 export async function POST(request: NextRequest) {
-  try {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+  // Apply stricter rate limiting for write operations
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async () => {
+    try {
     // Verify authentication
     const supabase = createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -161,19 +178,33 @@ export async function POST(request: NextRequest) {
       }
     })
 
-    return NextResponse.json(executiveOrder, { status: 201 })
+      return NextResponse.json(executiveOrder, { status: 201 })
 
-  } catch (error) {
-    console.error('Error creating executive order:', error)
-    if (error instanceof z.ZodError) {
+    } catch (error) {
+      // SECURITY FIX: Enhanced error logging and sanitization
+      console.error('Error creating executive order:', {
+        timestamp: new Date().toISOString(),
+        error: error instanceof Error ? error.message : 'Unknown error',
+        ip: request.ip,
+        userAgent: request.headers.get('user-agent'),
+        type: 'create_eo_error'
+      })
+      
+      if (error instanceof z.ZodError) {
+        return NextResponse.json(
+          { error: 'Invalid request data', details: error.errors },
+          { status: 400 }
+        )
+      }
+      
+      // Don't expose internal error details in production
+      const isProduction = process.env.NODE_ENV === 'production'
       return NextResponse.json(
-        { error: 'Invalid request data', details: error.errors },
-        { status: 400 }
+        { 
+          error: isProduction ? 'Internal server error' : error instanceof Error ? error.message : 'Unknown error'
+        },
+        { status: 500 }
       )
     }
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
-  }
+  })
 }

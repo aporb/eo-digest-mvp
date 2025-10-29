@@ -7,7 +7,10 @@ import { performanceMonitor } from '@/lib/monitoring'
  * GET /api/monitoring/performance
  * Returns current performance metrics
  */
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     // Get URL parameters
     const { searchParams } = new URL(request.url)

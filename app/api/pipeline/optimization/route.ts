@@ -11,7 +11,10 @@ import { streamingManager } from '@/lib/pipeline/streaming'
  * and system health monitoring for the enhanced pipeline orchestrator.
  */
 
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     const { searchParams } = new URL(request.url)
     const action = searchParams.get('action')
@@ -52,6 +55,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     const body = await request.json()
     const { action, parameters } = body

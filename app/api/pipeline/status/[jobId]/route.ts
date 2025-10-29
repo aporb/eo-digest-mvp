@@ -21,10 +21,13 @@ async function initializeServices() {
  * GET /api/pipeline/status/[jobId]
  * Get detailed job status and progress
  */
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ jobId: string }> }
 ) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   const params = await context.params
   try {
     await initializeServices()
@@ -159,6 +162,7 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ jobId: string }> }
 ) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   const params = await context.params
   try {
     await initializeServices()

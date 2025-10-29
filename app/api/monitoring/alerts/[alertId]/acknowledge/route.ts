@@ -7,10 +7,13 @@ import { monitoringManager } from '@/lib/monitoring'
  * POST /api/monitoring/alerts/[alertId]/acknowledge
  * Acknowledges a specific alert
  */
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ alertId: string }> }
 ) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   const params = await context.params
   try {
     const { alertId } = params

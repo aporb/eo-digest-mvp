@@ -32,8 +32,11 @@ const syncQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(1000).default(100),
 })
 
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 // GET /api/federal-register/sync - Sync Executive Orders from Federal Register
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     // Verify authentication for system operations
     const supabase = createClient()

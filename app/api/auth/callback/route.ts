@@ -1,28 +1,48 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { sanitizeRedirectUrl, getValidatedHost } from '@/lib/security/url-validation'
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url)
-  const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/'
+  // Apply rate limiting to prevent brute force attacks
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.auth, async () => {
+    const { searchParams, origin } = new URL(request.url)
+    const code = searchParams.get('code')
+    const rawNext = searchParams.get('next') ?? '/'
+    
+    // SECURITY FIX: Sanitize redirect URL to prevent open redirect attacks
+    const next = sanitizeRedirectUrl(rawNext)
 
   if (code) {
     const supabase = createClient()
     const { error } = await supabase.auth.exchangeCodeForSession(code)
     if (!error) {
-      const forwardedHost = request.headers.get('x-forwarded-host') // original origin before load balancer
+      const forwardedHost = request.headers.get('x-forwarded-host')
       const isLocalEnv = process.env.NODE_ENV === 'development'
+      
       if (isLocalEnv) {
-        // we can be sure that there is no load balancer in between, so no need to watch for X-Forwarded-Host
+        // Development environment - use origin directly
         return NextResponse.redirect(`${origin}${next}`)
       } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${next}`)
+        // SECURITY FIX: Validate host header to prevent host header injection
+        const validatedHost = getValidatedHost(forwardedHost, new URL(origin).host)
+        return NextResponse.redirect(`https://${validatedHost}${next}`)
       } else {
         return NextResponse.redirect(`${origin}${next}`)
       }
     }
   }
 
-  // return the user to an error page with instructions
-  return NextResponse.redirect(`${origin}/auth/auth-code-error`)
+    // Log authentication failure for security monitoring
+    console.warn('Authentication callback failed', {
+      timestamp: new Date().toISOString(),
+      ip: request.ip,
+      userAgent: request.headers.get('user-agent'),
+      error: error?.message,
+      type: 'auth_failure'
+    })
+    
+    // return the user to an error page with instructions
+    return NextResponse.redirect(`${origin}/auth/auth-code-error`)
+  })
 }

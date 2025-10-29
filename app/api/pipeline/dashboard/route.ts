@@ -22,7 +22,10 @@ async function initializeServices() {
  * GET /api/pipeline/dashboard
  * Real-time monitoring dashboard data
  */
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     await initializeServices()
     

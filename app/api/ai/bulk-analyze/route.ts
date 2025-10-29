@@ -31,8 +31,11 @@ const bulkAnalyzeRequestSchema = z.object({
 })
 
 
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+
 // POST /api/ai/bulk-analyze - Initiate bulk analysis
 export async function POST(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async () => {
   try {
     // Verify authentication
     const supabase = createClient()
@@ -176,6 +179,7 @@ export async function POST(request: NextRequest) {
 
 // GET /api/ai/bulk-analyze?batchId=... - Get batch status
 export async function GET(request: NextRequest) {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     const supabase = createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()

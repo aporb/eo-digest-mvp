@@ -106,6 +106,44 @@ process.env.OPENAI_API_KEY = 'test-openai-key'
 process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
 process.env.SUPABASE_URL = 'https://test.supabase.co'
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key'
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co'
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key'
+process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test'
+
+// Setup module mocks for external services
+jest.mock('@supabase/supabase-js', () => {
+  const actualModule = jest.requireActual('@supabase/supabase-js')
+  return {
+    ...actualModule,
+    createClient: jest.fn(() => {
+      const { mockSupabaseClient } = require('./mocks/supabase.mock')
+      return mockSupabaseClient
+    })
+  }
+})
+
+jest.mock('@prisma/client', () => {
+  const { prismaMock } = require('./mocks/prisma.mock')
+  return {
+    PrismaClient: jest.fn(() => prismaMock)
+  }
+})
+
+jest.mock('openai', () => {
+  const { mockOpenAIClient } = require('./mocks/openai.mock')
+  return {
+    default: jest.fn(() => mockOpenAIClient),
+    OpenAI: jest.fn(() => mockOpenAIClient)
+  }
+})
+
+jest.mock('@anthropic-ai/sdk', () => {
+  const { mockAnthropicClient } = require('./mocks/anthropic.mock')
+  return {
+    default: jest.fn(() => mockAnthropicClient),
+    Anthropic: jest.fn(() => mockAnthropicClient)
+  }
+})
 
 // Declare global types
 declare global {
