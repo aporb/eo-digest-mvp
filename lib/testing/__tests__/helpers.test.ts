@@ -49,7 +49,7 @@ describe('Test Helpers', () => {
 
     it('should generate multiple items', () => {
       const users = TestDataFactory.generateMultiple(
-        TestDataFactory.generateUser,
+        (overrides) => TestDataFactory.generateUser(overrides),
         3
       )
 
@@ -149,14 +149,12 @@ describe('Test Helpers', () => {
 
     it('should timeout async operations', async () => {
       const slowOperation = new Promise((resolve) => {
-        const timer = setTimeout(resolve, 1000)
-        // Clean up timer to avoid Jest warning
-        return timer
+        setTimeout(resolve, 500)
       })
 
       await expect(
         withTimeout(slowOperation, 100, 'Too slow')
       ).rejects.toThrow('Too slow')
-    }, 5000)
+    }, 2000)
   })
 })
