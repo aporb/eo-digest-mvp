@@ -144,6 +144,29 @@ export const bulkAnalyzeRequestSchema = z.object({
   }).optional()
 })
 
+// Enhanced analysis schema for /api/executive-orders/[id]/analyses
+export const enhancedAnalysisSchema = z.object({
+  analysisTypes: z.array(analysisTypeSchema).optional(),
+  priority: prioritySchema.default('normal'),
+  useCache: z.boolean().default(true),
+  forceRegenerate: z.boolean().default(false),
+  preferredProviders: z.array(aiProviderSchema).optional(),
+  useWorkflowIntegration: z.boolean().default(true),
+  streamResponse: z.boolean().default(false),
+  // Legacy support for manual analysis creation
+  manualAnalysis: z.object({
+    analysisType: analysisTypeSchema,
+    content: z.string().min(1, 'Analysis content required'),
+    keyPoints: z.array(z.string()).optional(),
+    businessImplications: z.any().optional(),
+    complianceRequirements: z.any().optional(),
+    policyAnalysis: z.any().optional(),
+    technicalImplementation: z.any().optional(),
+    aiModel: z.string().default('manual'),
+    confidenceScore: z.number().min(0).max(1).optional()
+  }).optional()
+})
+
 /**
  * User Profile Schemas
  */
@@ -290,6 +313,7 @@ export const schemas = {
   // AI Analysis
   analyzeRequest: analyzeRequestSchema,
   bulkAnalyzeRequest: bulkAnalyzeRequestSchema,
+  enhancedAnalysis: enhancedAnalysisSchema,
   analysisType: analysisTypeSchema,
   aiProvider: aiProviderSchema,
   priority: prioritySchema,
