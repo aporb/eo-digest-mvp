@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+import { withSecurity } from '@/lib/security/middleware'
 
-export async function GET(request: NextRequest) {
+export const GET = withSecurity(async (request: NextRequest) => {
   // Apply rate limiting to prevent health endpoint abuse
   return withRateLimit(request, RATE_LIMIT_CONFIGS.health, async () => {
     try {
@@ -46,11 +47,11 @@ export async function GET(request: NextRequest) {
       )
     }
   })
-}
+})
 
-export async function HEAD(request: NextRequest) {
+export const HEAD = withSecurity(async (request: NextRequest) => {
   // Apply rate limiting to HEAD requests as well
   return withRateLimit(request, RATE_LIMIT_CONFIGS.health, async () => {
     return new Response(null, { status: 200 })
   })
-}
+})
