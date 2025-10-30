@@ -1,3 +1,4 @@
+import { withSecurity } from '@/lib/security/middleware'
 import { NextRequest, NextResponse } from 'next/server'
 import { monitoringManager } from '@/lib/monitoring'
 
@@ -9,30 +10,31 @@ import { monitoringManager } from '@/lib/monitoring'
  */
 import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
-export async function GET(request: NextRequest) {
+export const GET = withSecurity(async (request: NextRequest) => {
   return withRateLimit(request, RATE_LIMIT_CONFIGS.health, async () => {
-  try {
-    // Initialize monitoring if not already done
-    if (!monitoringManager.isReady()) {
-      await monitoringManager.initialize()
+    try {
+      // Initialize monitoring if not already done
+      if (!monitoringManager.isReady()) {
+        await monitoringManager.initialize()
+      }
+
+      // Get health status
+      const healthStatus = await monitoringManager.getHealthStatus()
+
+      return NextResponse.json({
+        success: true,
+        data: healthStatus,
+        timestamp: new Date().toISOString()
+      })
+
+    } catch (error) {
+      console.error('Error fetching health status:', error)
+
+      return NextResponse.json({
+        success: false,
+        error: 'Failed to fetch health status',
+        details: error instanceof Error ? error.message : 'Unknown error'
+      }, { status: 500 })
     }
-
-    // Get health status
-    const healthStatus = await monitoringManager.getHealthStatus()
-
-    return NextResponse.json({
-      success: true,
-      data: healthStatus,
-      timestamp: new Date().toISOString()
-    })
-
-  } catch (error) {
-    console.error('Error fetching health status:', error)
-    
-    return NextResponse.json({
-      success: false,
-      error: 'Failed to fetch health status',
-      details: error instanceof Error ? error.message : 'Unknown error'
-    }, { status: 500 })
-  }
-}
+  })
+})
