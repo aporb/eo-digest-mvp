@@ -29,88 +29,85 @@ const querySchema = z.object({
   search: z.string().optional(),
 })
 
-import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
-
 // GET /api/executive-orders - List Executive Orders with filtering
 export async function GET(request: NextRequest) {
-  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   // Apply rate limiting to prevent API abuse
   return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
     try {
-    const { searchParams } = new URL(request.url)
-    const query = querySchema.parse({
-      page: searchParams.get('page'),
-      limit: searchParams.get('limit'),
-      president: searchParams.get('president'),
-      fromDate: searchParams.get('fromDate'),
-      toDate: searchParams.get('toDate'),
-      search: searchParams.get('search'),
-    })
+      const { searchParams } = new URL(request.url)
+      const query = querySchema.parse({
+        page: searchParams.get('page'),
+        limit: searchParams.get('limit'),
+        president: searchParams.get('president'),
+        fromDate: searchParams.get('fromDate'),
+        toDate: searchParams.get('toDate'),
+        search: searchParams.get('search'),
+      })
 
-    const offset = (query.page - 1) * query.limit
+      const offset = (query.page - 1) * query.limit
 
-    // Build where clause
-    const where: any = {}
-    
-    if (query.president) {
-      where.president = {
-        contains: query.president,
-        mode: 'insensitive'
+      // Build where clause
+      const where: any = {}
+
+      if (query.president) {
+        where.president = {
+          contains: query.president,
+          mode: 'insensitive'
+        }
       }
-    }
-    
-    if (query.fromDate || query.toDate) {
-      where.publicationDate = {}
-      if (query.fromDate) where.publicationDate.gte = new Date(query.fromDate)
-      if (query.toDate) where.publicationDate.lte = new Date(query.toDate)
-    }
-    
-    if (query.search) {
-      where.OR = [
-        { title: { contains: query.search, mode: 'insensitive' } },
-        { summary: { contains: query.search, mode: 'insensitive' } },
-        { fullText: { contains: query.search, mode: 'insensitive' } }
-      ]
-    }
 
-    // Execute queries
-    const [executiveOrders, totalCount] = await Promise.all([
-      prisma.executiveOrder.findMany({
-        where,
-        orderBy: { publicationDate: 'desc' },
-        skip: offset,
-        take: query.limit,
-        include: {
-          analyses: {
-            select: {
-              id: true,
-              analysisType: true,
-              confidenceScore: true,
-              createdAt: true
-            }
-          },
-          _count: {
-            select: {
-              analyses: true,
-              emailDeliveries: true
+      if (query.fromDate || query.toDate) {
+        where.publicationDate = {}
+        if (query.fromDate) where.publicationDate.gte = new Date(query.fromDate)
+        if (query.toDate) where.publicationDate.lte = new Date(query.toDate)
+      }
+
+      if (query.search) {
+        where.OR = [
+          { title: { contains: query.search, mode: 'insensitive' } },
+          { summary: { contains: query.search, mode: 'insensitive' } },
+          { fullText: { contains: query.search, mode: 'insensitive' } }
+        ]
+      }
+
+      // Execute queries
+      const [executiveOrders, totalCount] = await Promise.all([
+        prisma.executiveOrder.findMany({
+          where,
+          orderBy: { publicationDate: 'desc' },
+          skip: offset,
+          take: query.limit,
+          include: {
+            analyses: {
+              select: {
+                id: true,
+                analysisType: true,
+                confidenceScore: true,
+                createdAt: true
+              }
+            },
+            _count: {
+              select: {
+                analyses: true,
+                emailDeliveries: true
+              }
             }
           }
-        }
-      }),
-      prisma.executiveOrder.count({ where })
-    ])
+        }),
+        prisma.executiveOrder.count({ where })
+      ])
 
-    const response = {
-      data: executiveOrders,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: totalCount,
-        totalPages: Math.ceil(totalCount / query.limit),
-        hasNext: query.page < Math.ceil(totalCount / query.limit),
-        hasPrev: query.page > 1
+      const response = {
+        data: executiveOrders,
+        pagination: {
+          page: query.page,
+          limit: query.limit,
+          total: totalCount,
+          totalPages: Math.ceil(totalCount / query.limit),
+          hasNext: query.page < Math.ceil(totalCount / query.limit),
+          hasPrev: query.page > 1
+        }
       }
-    }
 
       return NextResponse.json(response)
 
@@ -139,44 +136,43 @@ export async function GET(request: NextRequest) {
 
 // POST /api/executive-orders - Create new Executive Order
 export async function POST(request: NextRequest) {
-  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   // Apply stricter rate limiting for write operations
   return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async () => {
     try {
-    // Verify authentication
-    const supabase = createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      )
-    }
+      // Verify authentication
+      const supabase = createClient()
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
 
-    const body = await request.json()
-    const validatedData = createEOSchema.parse(body)
+      if (authError || !user) {
+        return NextResponse.json(
+          { error: 'Unauthorized' },
+          { status: 401 }
+        )
+      }
 
-    // Convert date strings to Date objects
-    const executiveOrderData = {
-      ...validatedData,
-      signingDate: new Date(validatedData.signingDate),
-      publicationDate: new Date(validatedData.publicationDate),
-      qualityScore: 0.8, // Default quality score
-    }
+      const body = await request.json()
+      const validatedData = createEOSchema.parse(body)
 
-    const executiveOrder = await prisma.executiveOrder.create({
-      data: executiveOrderData,
-      include: {
-        analyses: true,
-        _count: {
-          select: {
-            analyses: true,
-            emailDeliveries: true
+      // Convert date strings to Date objects
+      const executiveOrderData = {
+        ...validatedData,
+        signingDate: new Date(validatedData.signingDate),
+        publicationDate: new Date(validatedData.publicationDate),
+        qualityScore: 0.8, // Default quality score
+      }
+
+      const executiveOrder = await prisma.executiveOrder.create({
+        data: executiveOrderData,
+        include: {
+          analyses: true,
+          _count: {
+            select: {
+              analyses: true,
+              emailDeliveries: true
+            }
           }
         }
-      }
-    })
+      })
 
       return NextResponse.json(executiveOrder, { status: 201 })
 
