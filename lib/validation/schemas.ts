@@ -167,6 +167,42 @@ export const enhancedAnalysisSchema = z.object({
   }).optional()
 })
 
+// Analysis creation schema for /api/analyses POST
+export const createAnalysisSchema = z.object({
+  executiveOrderId: z.string().min(1, 'Executive Order ID required'),
+  analysisType: analysisTypeSchema,
+  content: z.string().min(1, 'Analysis content required'),
+  keyPoints: z.array(z.string()).optional(),
+  businessImplications: z.object({
+    opportunities: z.array(z.string()).optional(),
+    risks: z.array(z.string()).optional(),
+    actionItems: z.array(z.string()).optional(),
+    timeline: z.string().optional(),
+    budgetImpact: z.string().optional(),
+  }).optional(),
+  complianceRequirements: z.object({
+    mandatory: z.array(z.string()).optional(),
+    recommended: z.array(z.string()).optional(),
+    deadlines: z.array(z.object({
+      requirement: z.string(),
+      deadline: dateTimeSchema,
+    })).optional(),
+  }).optional(),
+  aiModel: z.string().default('manual'),
+  confidenceScore: z.number().min(0).max(1).optional(),
+  processingTimeMs: z.number().int().positive().optional(),
+})
+
+// Analysis query schema for /api/analyses GET
+export const analysisQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  executiveOrderId: z.string().optional(),
+  analysisType: z.string().optional(),
+  aiModel: z.string().optional(),
+  minConfidence: z.coerce.number().min(0).max(1).optional(),
+})
+
 /**
  * User Profile Schemas
  */
@@ -314,6 +350,8 @@ export const schemas = {
   analyzeRequest: analyzeRequestSchema,
   bulkAnalyzeRequest: bulkAnalyzeRequestSchema,
   enhancedAnalysis: enhancedAnalysisSchema,
+  createAnalysis: createAnalysisSchema,
+  analysisQuery: analysisQuerySchema,
   analysisType: analysisTypeSchema,
   aiProvider: aiProviderSchema,
   priority: prioritySchema,
