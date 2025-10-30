@@ -212,6 +212,17 @@ export const federalRegisterSyncSchema = z.object({
 })
 
 /**
+ * Monitoring Schemas
+ */
+
+export const alertQuerySchema = z.object({
+  includeResolved: z.coerce.boolean().default(false),
+  severity: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+  type: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(100).default(50),
+})
+
+/**
  * User Profile Schemas
  */
 
@@ -364,6 +375,9 @@ export const schemas = {
   analysisType: analysisTypeSchema,
   aiProvider: aiProviderSchema,
   priority: prioritySchema,
+
+  // Monitoring
+  alertQuery: alertQuerySchema,
 
   // User Profile
   updateUserProfile: updateUserProfileSchema,
