@@ -203,6 +203,14 @@ export const analysisQuerySchema = z.object({
   minConfidence: z.coerce.number().min(0).max(1).optional(),
 })
 
+// Federal Register sync schema
+export const federalRegisterSyncSchema = z.object({
+  startDate: dateTimeSchema.optional(),
+  endDate: dateTimeSchema.optional(),
+  forceSync: z.coerce.boolean().default(false),
+  limit: z.coerce.number().int().positive().max(1000).default(100),
+})
+
 /**
  * User Profile Schemas
  */
@@ -345,6 +353,7 @@ export const schemas = {
   createExecutiveOrder: createExecutiveOrderSchema,
   updateExecutiveOrder: updateExecutiveOrderSchema,
   executiveOrderQuery: executiveOrderQuerySchema,
+  federalRegisterSync: federalRegisterSyncSchema,
 
   // AI Analysis
   analyzeRequest: analyzeRequestSchema,
