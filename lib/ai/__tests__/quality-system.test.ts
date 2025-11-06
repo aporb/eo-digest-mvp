@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, jest } from '@jest/globals'
-import { qualityAssuranceSystem } from '../quality'
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals'
+import { qualityAssuranceSystem, continuousLearningSystem } from '../quality'
 import { AIAnalysisResult, AnalysisType } from '../types'
 
 // Mock analysis result for testing
@@ -55,6 +55,10 @@ These provisions shall take effect within 180 days...
 describe('Quality Assurance System Integration', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+  })
+
+  afterEach(() => {
+    continuousLearningSystem.cleanup() // Clean up intervals to prevent memory leaks
   })
 
   describe('Integrated Quality Assessment', () => {

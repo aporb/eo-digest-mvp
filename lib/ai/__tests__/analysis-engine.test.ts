@@ -18,6 +18,7 @@ describe('AnalysisEngine Enhanced Orchestration', () => {
 
   afterEach(() => {
     analysisEngine.removeAllListeners()
+    analysisEngine.cleanup() // Clean up timeouts to prevent memory leaks
   })
 
   describe('Parallel Analysis Orchestration', () => {

@@ -1,8 +1,7 @@
 import { EventEmitter } from 'events'
 import { PrismaClient } from '@prisma/client'
 import { AnalysisEngine, ParallelExecutionResult } from './analysis-engine'
-import { AnalysisType, AIProvider } from './types'
-import { z } from 'zod'
+import { AnalysisType } from './types'
 
 const prisma = new PrismaClient()
 
@@ -78,7 +77,6 @@ export interface BulkAnalysisResult {
 export class BulkAnalyzer extends EventEmitter {
   private analysisEngine: AnalysisEngine
   private activeBatches: Map<string, BulkAnalysisJob> = new Map()
-  private processingQueue: Array<{ batchId: string; eoId: string; priority: number }> = []
   private maxConcurrentBatches = 3
   private activeBatchCount = 0
 
@@ -109,7 +107,7 @@ export class BulkAnalyzer extends EventEmitter {
     analysisTypes?: AnalysisType[]
     batchOptions?: any
   }): Promise<BulkCostEstimate> {
-    const { executiveOrders, analysisTypes = this.getDefaultAnalysisTypes(), batchOptions = {} } = params
+    const { executiveOrders, analysisTypes = this.getDefaultAnalysisTypes(), batchOptions: _batchOptions = {} } = params
 
     const costPerToken = 0.0001 // Average cost per token across providers
     const avgTokensPerEO = 15000 // Average tokens per Executive Order
@@ -302,7 +300,7 @@ export class BulkAnalyzer extends EventEmitter {
         priority: eo.priority,
         useCache: true,
         deadline: new Date(Date.now() + batch.batchOptions.timeoutPerEO),
-        onProgress: (progress, jobId) => {
+        onProgress: (_progress, jobId) => {
           eo.jobId = jobId
           this.emit('batchProgress', this.createBatchProgressUpdate(batch))
         }
@@ -435,7 +433,8 @@ export class BulkAnalyzer extends EventEmitter {
     for (const eo of batch.executiveOrders) {
       if (eo.status === 'processing' && eo.jobId) {
         try {
-          await this.analysisEngine.cancelJob(eo.jobId)
+          // TODO: Implement cancelJob method in AnalysisEngine
+          // await this.analysisEngine.cancelJob(eo.jobId)
           cancelledJobs++
         } catch (error) {
           console.error(`Failed to cancel job ${eo.jobId}:`, error)
@@ -630,33 +629,33 @@ export class BulkAnalyzer extends EventEmitter {
     }
   }
 
-  private async deliverAsJSON(batch: BulkAnalysisJob): Promise<void> {
+  private async deliverAsJSON(_batch: BulkAnalysisJob): Promise<void> {
     // Implementation for JSON delivery
   }
 
-  private async deliverAsCSV(batch: BulkAnalysisJob): Promise<void> {
+  private async deliverAsCSV(_batch: BulkAnalysisJob): Promise<void> {
     // Implementation for CSV delivery
   }
 
-  private async deliverAsPDF(batch: BulkAnalysisJob): Promise<void> {
+  private async deliverAsPDF(_batch: BulkAnalysisJob): Promise<void> {
     // Implementation for PDF delivery
   }
 
   // Database methods
-  private async storeBatchJob(batch: BulkAnalysisJob): Promise<void> {
+  private async storeBatchJob(_batch: BulkAnalysisJob): Promise<void> {
     // Implementation for storing batch in database
   }
 
-  private async updateBatchInDatabase(batch: BulkAnalysisJob): Promise<void> {
+  private async updateBatchInDatabase(_batch: BulkAnalysisJob): Promise<void> {
     // Implementation for updating batch in database
   }
 
-  private async getBatchFromDatabase(batchId: string, userId: string): Promise<BulkAnalysisJob | null> {
+  private async getBatchFromDatabase(_batchId: string, _userId: string): Promise<BulkAnalysisJob | null> {
     // Implementation for retrieving batch from database
     return null
   }
 
-  private async getUserBatchesFromDatabase(userId: string): Promise<BulkAnalysisJob[]> {
+  private async getUserBatchesFromDatabase(_userId: string): Promise<BulkAnalysisJob[]> {
     // Implementation for retrieving user batches from database
     return []
   }

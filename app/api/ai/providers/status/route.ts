@@ -4,6 +4,8 @@ import { AnalysisEngine } from '@/lib/ai/analysis-engine'
 import { OpenAIProvider } from '@/lib/ai/providers/openai'
 import { AnthropicProvider } from '@/lib/ai/providers/anthropic'
 import { z } from 'zod'
+import { withSecurity } from '@/lib/security/middleware'
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
 const analysisEngine = new AnalysisEngine()
 
@@ -34,107 +36,111 @@ interface ProviderHealthCheck {
 }
 
 // GET /api/ai/providers/status - Get AI provider health and performance
-export async function GET(request: NextRequest) {
-  try {
-    const supabase = createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    
-    if (authError || !user) {
+export const GET = withSecurity(async (request: NextRequest) => {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+    try {
+      const supabase = createClient()
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      
+      if (authError || !user) {
+        return NextResponse.json(
+          { error: 'Unauthorized' },
+          { status: 401 }
+        )
+      }
+
+      const { searchParams } = new URL(request.url)
+      const provider = searchParams.get('provider') as 'openai' | 'anthropic'
+      const detailed = searchParams.get('detailed') === 'true'
+
+
+      // Perform health checks
+      const healthChecks = await Promise.all([
+        checkOpenAIHealth(),
+        checkAnthropicHealth()
+      ])
+
+      // Get performance metrics
+      const performanceMetrics = await getProviderPerformanceMetrics()
+
+      // Filter by specific provider if requested
+      const filteredResults = provider 
+        ? healthChecks.filter(check => check.provider === provider)
+        : healthChecks
+
+      const response = {
+        timestamp: new Date(),
+        providers: filteredResults,
+        overall: {
+          healthy: filteredResults.filter(p => p.status === 'healthy').length,
+          degraded: filteredResults.filter(p => p.status === 'degraded').length,
+          unhealthy: filteredResults.filter(p => p.status === 'unhealthy').length,
+          unavailable: filteredResults.filter(p => p.status === 'unavailable').length
+        },
+        performance: detailed ? performanceMetrics : undefined,
+        recommendations: generateProviderRecommendations(filteredResults, performanceMetrics)
+      }
+
+      return NextResponse.json(response)
+
+    } catch (error) {
+      console.error('Error checking provider status:', error)
       return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
+        { error: 'Internal server error' },
+        { status: 500 }
       )
     }
-
-    const { searchParams } = new URL(request.url)
-    const provider = searchParams.get('provider') as 'openai' | 'anthropic'
-    const detailed = searchParams.get('detailed') === 'true'
-
-
-    // Perform health checks
-    const healthChecks = await Promise.all([
-      checkOpenAIHealth(),
-      checkAnthropicHealth()
-    ])
-
-    // Get performance metrics
-    const performanceMetrics = await getProviderPerformanceMetrics()
-
-    // Filter by specific provider if requested
-    const filteredResults = provider 
-      ? healthChecks.filter(check => check.provider === provider)
-      : healthChecks
-
-    const response = {
-      timestamp: new Date(),
-      providers: filteredResults,
-      overall: {
-        healthy: filteredResults.filter(p => p.status === 'healthy').length,
-        degraded: filteredResults.filter(p => p.status === 'degraded').length,
-        unhealthy: filteredResults.filter(p => p.status === 'unhealthy').length,
-        unavailable: filteredResults.filter(p => p.status === 'unavailable').length
-      },
-      performance: detailed ? performanceMetrics : undefined,
-      recommendations: generateProviderRecommendations(filteredResults, performanceMetrics)
-    }
-
-    return NextResponse.json(response)
-
-  } catch (error) {
-    console.error('Error checking provider status:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
-  }
-}
+  })
+})
 
 // POST /api/ai/providers/status - Trigger provider health check
-export async function POST(request: NextRequest) {
-  try {
-    const supabase = createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    
-    if (authError || !user) {
+export const POST = withSecurity(async (request: NextRequest) => {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+    try {
+      const supabase = createClient()
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      
+      if (authError || !user) {
+        return NextResponse.json(
+          { error: 'Unauthorized' },
+          { status: 401 }
+        )
+      }
+
+      const body = await request.json()
+      const schema = z.object({
+        provider: z.enum(['openai', 'anthropic']).optional(),
+        fullCheck: z.boolean().default(false)
+      })
+
+      const { provider, fullCheck } = schema.parse(body)
+
+      // Trigger health checks
+      const results = await triggerHealthChecks(provider, fullCheck)
+
+      return NextResponse.json({
+        success: true,
+        checks: results,
+        timestamp: new Date()
+      })
+
+    } catch (error) {
+      console.error('Error triggering health checks:', error)
+
+      if (error instanceof z.ZodError) {
+        return NextResponse.json(
+          { error: 'Invalid request data', details: error.errors },
+          { status: 400 }
+        )
+      }
+
       return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
+        { error: 'Internal server error' },
+        { status: 500 }
       )
     }
-
-    const body = await request.json()
-    const schema = z.object({
-      provider: z.enum(['openai', 'anthropic']).optional(),
-      fullCheck: z.boolean().default(false)
-    })
-
-    const { provider, fullCheck } = schema.parse(body)
-
-    // Trigger health checks
-    const results = await triggerHealthChecks(provider, fullCheck)
-
-    return NextResponse.json({
-      success: true,
-      checks: results,
-      timestamp: new Date()
-    })
-
-  } catch (error) {
-    console.error('Error triggering health checks:', error)
-    
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { error: 'Invalid request data', details: error.errors },
-        { status: 400 }
-      )
-    }
-
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
-  }
-}
+  })
+})
 
 /**
  * Check OpenAI provider health

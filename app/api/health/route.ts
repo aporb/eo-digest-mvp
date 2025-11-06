@@ -52,6 +52,6 @@ export const GET = withSecurity(async (request: NextRequest) => {
 export const HEAD = withSecurity(async (request: NextRequest) => {
   // Apply rate limiting to HEAD requests as well
   return withRateLimit(request, RATE_LIMIT_CONFIGS.health, async () => {
-    return new Response(null, { status: 200 })
+    return new NextResponse(null, { status: 200 })
   })
 })

@@ -12,7 +12,7 @@ export class AnthropicProvider extends BaseAIProvider {
     super()
     
     if (!AI_CONFIG.ANTHROPIC_API_KEY) {
-      throw new AIProviderError('Anthropic API key not configured', this.name, this.models[0], false)
+      throw new AIProviderError('Anthropic API key not configured', this.name, this.models[0]!, false)
     }
 
     this.client = new Anthropic({
@@ -36,7 +36,7 @@ export class AnthropicProvider extends BaseAIProvider {
 
   getEstimatedTime(inputTokens: number, model: AIModel): number {
     if (!this.validateModel(model)) {
-      return MODEL_PERFORMANCE[this.models[0]].avgResponseTimeMs
+      return MODEL_PERFORMANCE[this.models[0]!].avgResponseTimeMs
     }
     
     const baseTime = MODEL_PERFORMANCE[model].avgResponseTimeMs
@@ -346,17 +346,18 @@ Important guidelines:
     const startTime = Date.now()
     let accumulatedContent = ''
     let inputTokens = this.estimateTokens(text)
+    const self = this
 
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          const anthropicStream = await this.client.messages.stream({
-            model: this.getAnthropicModel(model),
+          const anthropicStream = await self.client.messages.stream({
+            model: self.getAnthropicModel(model),
             max_tokens: maxTokens,
             temperature,
-            system: this.buildSystemPrompt(analysisType),
+            system: self.buildSystemPrompt(analysisType),
             messages: [
-              { role: 'user', content: this.buildUserPrompt(text, analysisType) }
+              { role: 'user', content: self.buildUserPrompt(text, analysisType) }
             ]
           })
 
@@ -371,7 +372,7 @@ Important guidelines:
             const processingTime = Date.now() - startTime
             const outputTokens = message.usage?.output_tokens || Math.ceil(accumulatedContent.length / 4)
             const actualInputTokens = message.usage?.input_tokens || inputTokens
-            const cost = this.getCost(actualInputTokens, outputTokens, model)
+            const cost = self.getCost(actualInputTokens, outputTokens, model)
 
             // Parse accumulated content
             let parsedResponse: any
@@ -399,12 +400,12 @@ Important guidelines:
                 modelUsed: model,
                 processingTimeMs: processingTime,
                 tokenUsage: { input: actualInputTokens, output: outputTokens, cost },
-                qualityScore: this.calculateQualityScore(parsedResponse),
+                qualityScore: self.calculateQualityScore(parsedResponse),
                 reviewRequired: false
               }
             }
 
-            result.metadata.reviewRequired = this.requiresHumanReview(result)
+            result.metadata.reviewRequired = self.requiresHumanReview(result)
             onComplete?.(result)
             controller.close()
           })
@@ -412,7 +413,7 @@ Important guidelines:
           anthropicStream.on('error', (error) => {
             const aiError = new AIProviderError(
               `Anthropic streaming failed: ${error.message}`,
-              this.name,
+              self.name,
               model,
               true
             )
@@ -420,8 +421,8 @@ Important guidelines:
           })
 
         } catch (error) {
-          const aiError = error instanceof AIProviderError ? error : 
-            new AIProviderError(`Streaming failed: ${error instanceof Error ? error.message : 'Unknown error'}`, this.name, model, true)
+          const aiError = error instanceof AIProviderError ? error :
+            new AIProviderError(`Streaming failed: ${error instanceof Error ? error.message : 'Unknown error'}`, self.name, model, true)
           controller.error(aiError)
         }
       }

@@ -5,15 +5,19 @@ import { AnalysisEngine, ParallelExecutionResult } from '@/lib/ai/analysis-engin
 import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 import { withSecurityAndValidation } from '@/lib/security/middleware'
 import { schemas } from '@/lib/validation/schemas'
+import { z } from 'zod'
 
 const prisma = new PrismaClient()
 const analysisEngine = new AnalysisEngine()
 
 // POST /api/ai/analyze - Initiate comprehensive AI analysis
+type AnalyzeRequestBody = z.infer<typeof schemas.analyzeRequest>
+
 export const POST = withSecurityAndValidation({
   body: schemas.analyzeRequest,
-  handler: async (request, { body: validatedData }) => {
-    return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async () => {
+  handler: async (request, { body: requestBody }): Promise<NextResponse> => {
+    const data = requestBody as unknown as AnalyzeRequestBody
+    return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async (): Promise<NextResponse> => {
       try {
         // Verify authentication
         const supabase = createClient()
@@ -28,7 +32,7 @@ export const POST = withSecurityAndValidation({
 
         // Verify the executive order exists and get its text
         const executiveOrder = await prisma.executiveOrder.findUnique({
-          where: { id: validatedData.executiveOrderId },
+          where: { id: data.executiveOrderId },
           select: {
             id: true,
             title: true,
@@ -54,12 +58,12 @@ export const POST = withSecurityAndValidation({
         }
 
         // Check for existing analyses if not forcing regeneration
-        if (!validatedData.forceRegenerate) {
+        if (!data.forceRegenerate) {
           const existingAnalyses = await prisma.eoAnalysis.findMany({
             where: {
-              executiveOrderId: validatedData.executiveOrderId,
+              executiveOrderId: data.executiveOrderId,
               analysisType: {
-                in: validatedData.analysisTypes || ['summary', 'govcon_impact', 'compliance', 'policy_analysis', 'technical_implementation']
+                in: data.analysisTypes || ['summary', 'govcon_impact', 'compliance', 'policy_analysis', 'technical_implementation']
               }
             },
             select: {
@@ -91,8 +95,8 @@ export const POST = withSecurityAndValidation({
         }
 
         // Prepare deadline for SLA compliance
-        const deadline = validatedData.deadline 
-          ? new Date(validatedData.deadline)
+        const deadline = data.deadline 
+          ? new Date(data.deadline)
           : new Date(Date.now() + 20 * 60 * 1000) // 20 minutes default
 
         // Track progress for streaming response
@@ -100,11 +104,11 @@ export const POST = withSecurityAndValidation({
 
         // Initiate parallel analysis orchestration
         const analysisPromise = analysisEngine.orchestrateParallelAnalysis({
-          executiveOrderId: validatedData.executiveOrderId,
+          executiveOrderId: data.executiveOrderId,
           text: executiveOrder.fullText,
-          analysisTypes: validatedData.analysisTypes || ['summary', 'govcon_impact', 'compliance'],
-          priority: validatedData.priority,
-          useCache: validatedData.useCache,
+          analysisTypes: data.analysisTypes || ['summary', 'govcon_impact', 'compliance'],
+          priority: data.priority,
+          useCache: data.useCache,
           deadline,
           onProgress: (progress, jobId) => {
             progressTrackers.set(jobId, {
@@ -116,7 +120,7 @@ export const POST = withSecurityAndValidation({
         })
 
         // Handle streaming vs. standard response
-        if (validatedData.options?.streamResponse) {
+        if (data.options?.streamResponse) {
           return handleStreamingResponse(analysisPromise, progressTrackers)
         } else {
           // Wait for completion and return full results
@@ -203,12 +207,6 @@ export const POST = withSecurityAndValidation({
             message: 'An unexpected error occurred during analysis',
             timestamp: new Date()
           },
-          { status: 500 }
-        )
-      } catch (error) {
-        console.error('Error in analyze endpoint:', error)
-        return NextResponse.json(
-          { error: 'Internal server error' },
           { status: 500 }
         )
       }
@@ -300,7 +298,7 @@ export const GET = withSecurityAndValidation({
 async function handleStreamingResponse(
   analysisPromise: Promise<ParallelExecutionResult>,
   progressTrackers: Map<string, any>
-): Promise<Response> {
+): Promise<NextResponse> {
   const encoder = new TextEncoder()
   
   const stream = new ReadableStream({
@@ -364,7 +362,7 @@ async function handleStreamingResponse(
           }
   })
 
-  return new Response(stream, {
+  return new NextResponse(stream, {
           headers: {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',

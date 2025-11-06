@@ -206,7 +206,7 @@ export class PromptEngine {
     this.variablePattern.lastIndex = 0
 
     while ((match = this.variablePattern.exec(text)) !== null) {
-      variables.push(match[1])
+      variables.push(match[1]!)
     }
 
     return Array.from(new Set(variables)) // Remove duplicates
@@ -262,7 +262,7 @@ export class PromptEngine {
     if (errors.length > 0) {
       throw new VariableSubstitutionError(
         `Variable validation failed: ${errors.join('; ')}`,
-        errors.map(e => e.split("'")[1]).filter(Boolean),
+        errors.map(e => e.split("'")[1]).filter(Boolean) as string[],
         template.analysisType
       )
     }
@@ -293,7 +293,7 @@ export class PromptEngine {
     text: string,
     variables: VariableContext
   ): string {
-    return text.replace(this.variablePattern, (match, variableName) => {
+    return text.replace(this.variablePattern, (_match, variableName) => {
       const value = variables[variableName]
       
       if (value === undefined || value === null) {
@@ -396,7 +396,9 @@ export class PromptEngine {
         if (this.compilationCache.size >= this.maxCacheSize) {
           // Remove oldest entry (simple FIFO)
           const firstKey = this.compilationCache.keys().next().value
-          this.compilationCache.delete(firstKey)
+          if (firstKey !== undefined) {
+            this.compilationCache.delete(firstKey)
+          }
         }
         this.compilationCache.set(cacheKey, compiledPrompt)
       }

@@ -3,6 +3,7 @@ import { enhancedOrchestrator } from '@/lib/pipeline/enhanced-orchestrator'
 import { performanceOptimizer } from '@/lib/pipeline/optimizer'
 import { analysisCache } from '@/lib/cache/analysis-cache'
 import { streamingManager } from '@/lib/pipeline/streaming'
+import { withSecurity } from '@/lib/security/middleware'
 
 /**
  * Performance Optimization API Endpoints
@@ -13,7 +14,7 @@ import { streamingManager } from '@/lib/pipeline/streaming'
 
 import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
-export async function GET(request: NextRequest) {
+export const GET = withSecurity(async (request: NextRequest) => {
   return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     const { searchParams } = new URL(request.url)
@@ -45,16 +46,17 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Performance optimization API error:', error)
     return NextResponse.json(
-      { 
+      {
         error: 'Failed to fetch performance data',
         details: error instanceof Error ? error.message : 'Unknown error'
       },
       { status: 500 }
     )
   }
-}
+  })
+})
 
-export async function POST(request: NextRequest) {
+export const POST = withSecurity(async (request: NextRequest) => {
   return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     const body = await request.json()
@@ -82,14 +84,15 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Performance optimization API error:', error)
     return NextResponse.json(
-      { 
+      {
         error: 'Failed to execute performance action',
         details: error instanceof Error ? error.message : 'Unknown error'
       },
       { status: 500 }
     )
   }
-}
+  })
+})
 
 // Get comprehensive system metrics
 async function getSystemMetrics() {
@@ -346,7 +349,7 @@ async function triggerOptimization(parameters: {
   force?: boolean
   dryRun?: boolean
 }) {
-  const { components = ['all'], force = false, dryRun = false } = parameters
+  const { components = ['all'], force: _force = false, dryRun = false } = parameters
 
   try {
     const optimizationResult = await enhancedOrchestrator.optimizeSystem()
@@ -501,7 +504,7 @@ function generateRecommendations(metrics: any): string[] {
   return recommendations
 }
 
-function calculateHealthScore(data: any): { score: number, status: string } {
+function calculateHealthScore(_data: any): { score: number, status: string } {
   // Simplified health score calculation
   const score = 85 + Math.random() * 10 // Mock calculation
   

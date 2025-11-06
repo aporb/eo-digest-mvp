@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client'
 import { withSecurityAndValidation } from '@/lib/security/middleware'
 import { schemas } from '@/lib/validation/schemas'
 import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+import { z } from 'zod'
 
 const prisma = new PrismaClient()
 
@@ -94,9 +95,12 @@ export const GET = withSecurityAndValidation({
 })
 
 // PUT /api/auth/user - Update user profile
+type UpdateUserProfileBody = z.infer<typeof schemas.updateUserProfile>
+
 export const PUT = withSecurityAndValidation({
   body: schemas.updateUserProfile,
-  handler: async (request, { body: validatedData }) => {
+  handler: async (request, { body: requestBody }) => {
+    const validatedData = requestBody as unknown as UpdateUserProfileBody
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         const supabase = createClient()
@@ -112,14 +116,16 @@ export const PUT = withSecurityAndValidation({
         // Use validated data from middleware
         const { organization, notificationPreferences, contentPreferences } = validatedData
 
+        // Build update data, filtering out undefined values for Prisma strictness
+        const updateData: any = {}
+        if (organization !== undefined) updateData.organization = organization
+        if (notificationPreferences !== undefined) updateData.notificationPreferences = notificationPreferences
+        if (contentPreferences !== undefined) updateData.contentPreferences = contentPreferences
+
         // Update user profile
         const updatedUser = await prisma.user.update({
           where: { email: user.email! },
-          data: {
-            organization,
-            notificationPreferences: notificationPreferences || {},
-            contentPreferences: contentPreferences || {},
-          },
+          data: updateData,
           include: {
             subscriptions: {
               where: { status: 'active' },

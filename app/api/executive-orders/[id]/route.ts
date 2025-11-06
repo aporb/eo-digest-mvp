@@ -4,12 +4,13 @@ import { PrismaClient } from '@prisma/client'
 import { withSecurityAndValidation } from '@/lib/security/middleware'
 import { schemas } from '@/lib/validation/schemas'
 import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+import { z } from 'zod'
 
 const prisma = new PrismaClient()
 
 // GET /api/executive-orders/[id] - Get single Executive Order
 export const GET = withSecurityAndValidation({
-  handler: async (request, validated, context) => {
+  handler: async (request, _validated, context) => {
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         const { params } = context
@@ -67,9 +68,12 @@ export const GET = withSecurityAndValidation({
 })
 
 // PUT /api/executive-orders/[id] - Update Executive Order
+type UpdateExecutiveOrderBody = z.infer<typeof schemas.updateExecutiveOrder>
+
 export const PUT = withSecurityAndValidation({
   body: schemas.updateExecutiveOrder,
-  handler: async (request, { body: validatedData }, context) => {
+  handler: async (request, { body: requestBody }, context) => {
+    const validatedData = requestBody as unknown as UpdateExecutiveOrderBody
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         // Verify authentication
@@ -98,12 +102,26 @@ export const PUT = withSecurityAndValidation({
           )
         }
 
+        // Build update data, filtering out undefined values for Prisma strictness
+        const updateData: any = {
+          processedAt: new Date() // Mark as processed if content updated
+        }
+
+        // Only add fields that are not undefined
+        if (validatedData.documentNumber !== undefined) updateData.documentNumber = validatedData.documentNumber
+        if (validatedData.title !== undefined) updateData.title = validatedData.title
+        if (validatedData.signingDate !== undefined) updateData.signingDate = validatedData.signingDate
+        if (validatedData.publicationDate !== undefined) updateData.publicationDate = validatedData.publicationDate
+        if (validatedData.president !== undefined) updateData.president = validatedData.president
+        if (validatedData.fullText !== undefined) updateData.fullText = validatedData.fullText
+        if (validatedData.summary !== undefined) updateData.summary = validatedData.summary
+        if (validatedData.htmlUrl !== undefined) updateData.htmlUrl = validatedData.htmlUrl
+        if (validatedData.pdfUrl !== undefined) updateData.pdfUrl = validatedData.pdfUrl
+        if (validatedData.sourceSystem !== undefined) updateData.sourceSystem = validatedData.sourceSystem
+
         const updatedExecutiveOrder = await prisma.executiveOrder.update({
           where: { id },
-          data: {
-            ...validatedData,
-            processedAt: new Date() // Mark as processed if content updated
-          },
+          data: updateData,
           include: {
             analyses: true,
             sections: true,
@@ -131,7 +149,7 @@ export const PUT = withSecurityAndValidation({
 
 // DELETE /api/executive-orders/[id] - Delete Executive Order
 export const DELETE = withSecurityAndValidation({
-  handler: async (request, validated, context) => {
+  handler: async (request, _validated, context) => {
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         // Verify authentication

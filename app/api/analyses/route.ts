@@ -110,9 +110,12 @@ export const GET = withSecurityAndValidation({
 })
 
 // POST /api/analyses - Create new analysis
+type CreateAnalysisBody = z.infer<typeof schemas.createAnalysis>
+
 export const POST = withSecurityAndValidation({
   body: schemas.createAnalysis,
-  handler: async (request, { body: validatedData }) => {
+  handler: async (request, { body: requestBody }) => {
+    const validatedData = requestBody as unknown as CreateAnalysisBody
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         // Verify authentication

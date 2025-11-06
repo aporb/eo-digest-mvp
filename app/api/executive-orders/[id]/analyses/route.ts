@@ -12,7 +12,7 @@ const analysisEngine = new AnalysisEngine()
 
 // GET /api/executive-orders/[id]/analyses - Get all analyses for an Executive Order
 export const GET = withSecurityAndValidation({
-  handler: async (request, validated, context) => {
+  handler: async (request, _validated, context) => {
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         const { params } = context
@@ -76,9 +76,12 @@ export const GET = withSecurityAndValidation({
 })
 
 // POST /api/executive-orders/[id]/analyses - Create AI-powered or manual analysis
+type EnhancedAnalysisBody = z.infer<typeof schemas.enhancedAnalysis>
+
 export const POST = withSecurityAndValidation({
   body: schemas.enhancedAnalysis,
-  handler: async (request, { body: validatedData }, context) => {
+  handler: async (request, { body: requestBody }, context) => {
+    const validatedData = requestBody as unknown as EnhancedAnalysisBody
     return withRateLimit(request, RATE_LIMIT_CONFIGS.analysis, async () => {
       try {
         const { params } = context
@@ -119,19 +122,29 @@ export const POST = withSecurityAndValidation({
 
         // Handle manual analysis creation (legacy support)
         if (validatedData.manualAnalysis) {
+          // Build create data, filtering out undefined values for Prisma strictness
+          const createData: any = {
+            executiveOrderId: id,
+            analysisType: validatedData.manualAnalysis.analysisType,
+            content: validatedData.manualAnalysis.content,
+            aiModel: validatedData.manualAnalysis.aiModel
+          }
+
+          if (validatedData.manualAnalysis.keyPoints !== undefined) {
+            createData.keyPoints = validatedData.manualAnalysis.keyPoints
+          }
+          if (validatedData.manualAnalysis.businessImplications !== undefined) {
+            createData.businessImplications = validatedData.manualAnalysis.businessImplications
+          }
+          if (validatedData.manualAnalysis.complianceRequirements !== undefined) {
+            createData.complianceRequirements = validatedData.manualAnalysis.complianceRequirements
+          }
+          if (validatedData.manualAnalysis.confidenceScore !== undefined) {
+            createData.confidenceScore = validatedData.manualAnalysis.confidenceScore
+          }
+
           const analysis = await prisma.eoAnalysis.create({
-            data: {
-              executiveOrderId: id,
-              analysisType: validatedData.manualAnalysis.analysisType,
-              content: validatedData.manualAnalysis.content,
-              keyPoints: validatedData.manualAnalysis.keyPoints,
-              businessImplications: validatedData.manualAnalysis.businessImplications,
-              complianceRequirements: validatedData.manualAnalysis.complianceRequirements,
-              policyAnalysis: validatedData.manualAnalysis.policyAnalysis,
-              technicalImplementation: validatedData.manualAnalysis.technicalImplementation,
-              aiModel: validatedData.manualAnalysis.aiModel,
-              confidenceScore: validatedData.manualAnalysis.confidenceScore
-            }
+            data: createData
           })
 
           return NextResponse.json({
@@ -184,13 +197,19 @@ export const POST = withSecurityAndValidation({
 
         // Initiate AI analysis workflow
         if (validatedData.useWorkflowIntegration) {
-          const workflowResult = await workflowIntegration.initiateAnalysisWorkflow({
+          // Build workflow parameters, filtering out undefined values
+          const workflowParams: any = {
             executiveOrderId: id,
             text: executiveOrder.fullText,
-            analysisTypes: validatedData.analysisTypes,
             priority: validatedData.priority,
             userId: user.id
-          })
+          }
+
+          if (validatedData.analysisTypes !== undefined) {
+            workflowParams.analysisTypes = validatedData.analysisTypes
+          }
+
+          const workflowResult = await workflowIntegration.initiateAnalysisWorkflow(workflowParams)
 
           return NextResponse.json({
             success: true,
@@ -215,13 +234,19 @@ export const POST = withSecurityAndValidation({
         }
 
         // Direct AI analysis (without workflow integration)
-        const analysisResult = await analysisEngine.orchestrateParallelAnalysis({
+        // Build analysis parameters, filtering out undefined values
+        const analysisParams: any = {
           executiveOrderId: id,
           text: executiveOrder.fullText,
-          analysisTypes: validatedData.analysisTypes,
           priority: validatedData.priority,
           useCache: validatedData.useCache
-        })
+        }
+
+        if (validatedData.analysisTypes !== undefined) {
+          analysisParams.analysisTypes = validatedData.analysisTypes
+        }
+
+        const analysisResult = await analysisEngine.orchestrateParallelAnalysis(analysisParams)
 
         return NextResponse.json({
           success: true,

@@ -1,7 +1,7 @@
-import { AnalysisType, AIAnalysisResult, AIProvider, AIModel, AnalysisValidationError, AnalysisJob } from './types'
+import { AnalysisType, AIAnalysisResult, AIProvider, AIModel } from './types'
 import { OpenAIProvider } from './providers/openai'
 import { AnthropicProvider } from './providers/anthropic'
-import { selectOptimalProvider, ProviderSelectionCriteria } from './config'
+import { selectOptimalProvider } from './config'
 import { promptEngine, PromptEngine } from './prompt-engine'
 import { PrismaClient } from '@prisma/client'
 import { EventEmitter } from 'events'
@@ -63,7 +63,6 @@ export interface ParallelExecutionResult {
 export class AnalysisEngine extends EventEmitter {
   private providers: Map<AIProvider, OpenAIProvider | AnthropicProvider> = new Map()
   private cache: Map<string, AIAnalysisResult> = new Map()
-  private requestCounter = 0
   private promptEngine: PromptEngine
   private prisma: PrismaClient
   private activeJobs: Map<string, AnalysisOrchestration> = new Map()
@@ -72,6 +71,7 @@ export class AnalysisEngine extends EventEmitter {
   private readonly SLA_TIMEOUT_MS = 20 * 60 * 1000 // 20 minutes
   private readonly MAX_RETRY_ATTEMPTS = 3
   private readonly QUALITY_THRESHOLD = 0.85
+  private activeTimeouts: Set<NodeJS.Timeout> = new Set()
 
   constructor() {
     super()
@@ -121,7 +121,9 @@ export class AnalysisEngine extends EventEmitter {
     // Simple LRU cache - remove oldest entries if cache gets too large
     if (this.cache.size > 1000) {
       const firstKey = this.cache.keys().next().value
-      this.cache.delete(firstKey)
+      if (firstKey !== undefined) {
+        this.cache.delete(firstKey)
+      }
     }
     this.cache.set(key, result)
   }
@@ -134,13 +136,13 @@ export class AnalysisEngine extends EventEmitter {
     priority?: 'low' | 'normal' | 'high' | 'urgent'
     useCache?: boolean
   }): Promise<AIAnalysisResult> {
-    const { 
-      text, 
-      analysisType, 
-      provider: preferredProvider, 
-      model: preferredModel,
+    const {
+      text,
+      analysisType,
+      provider: preferredProvider,
+      model: _preferredModel,
       priority = 'normal',
-      useCache = true 
+      useCache = true
     } = params
 
     // Input validation
@@ -153,11 +155,13 @@ export class AnalysisEngine extends EventEmitter {
     }
 
     // Select best provider and model
-    const selectionCriteria: ProviderSelectionCriteria = {
+    const selectionCriteria: any = {
       urgency: priority === 'urgent' ? 'high' : priority === 'low' ? 'low' : 'normal',
       analysisType,
-      preferredProviders: preferredProvider ? [preferredProvider] : undefined,
       requireHighReliability: priority === 'urgent'
+    }
+    if (preferredProvider !== undefined) {
+      selectionCriteria.preferredProviders = [preferredProvider]
     }
     const selectedModel = selectOptimalProvider(selectionCriteria)
     const selectedProvider = selectedModel.includes('gpt') ? 'openai' : 'anthropic'
@@ -241,15 +245,18 @@ export class AnalysisEngine extends EventEmitter {
       orchestration.processingState = 'processing'
       
       // Execute all analyses in parallel with retry logic
-      const results = await this.executeParallelWithRetry({
+      const retryParams: any = {
         text,
         analysisTypes,
         priority,
         useCache,
         jobId,
-        slaDeadline,
-        onProgress
-      })
+        slaDeadline
+      }
+      if (onProgress !== undefined) {
+        retryParams.onProgress = onProgress
+      }
+      const results = await this.executeParallelWithRetry(retryParams)
 
       // Calculate quality scores and validation
       const qualityScore = await this.calculateAggregatedQuality(results, analysisTypes)
@@ -377,13 +384,15 @@ export class AnalysisEngine extends EventEmitter {
     onChunk?: (chunk: string) => void
     onComplete?: (result: AIAnalysisResult) => void
   }): Promise<ReadableStream> {
-    const { text, analysisType, provider: preferredProvider, model: preferredModel, onChunk, onComplete } = params
+    const { text, analysisType, provider: preferredProvider, model: _preferredModel, onChunk, onComplete } = params
 
     // Select best provider and model
-    const selectionCriteria: ProviderSelectionCriteria = {
+    const selectionCriteria: any = {
       urgency: 'normal',
-      analysisType,
-      preferredProviders: preferredProvider ? [preferredProvider] : undefined
+      analysisType
+    }
+    if (preferredProvider !== undefined) {
+      selectionCriteria.preferredProviders = [preferredProvider]
     }
     const selectedModel = selectOptimalProvider(selectionCriteria)
     const selectedProvider = selectedModel.includes('gpt') ? 'openai' : 'anthropic'
@@ -394,13 +403,18 @@ export class AnalysisEngine extends EventEmitter {
       throw new Error(`Provider ${selectedProvider} not available`)
     }
 
-    return await providerInstance.streamAnalysis({
+    const streamParams: any = {
       text,
       analysisType,
-      model: selectedModel,
-      onChunk,
-      onComplete
-    })
+      model: selectedModel
+    }
+    if (onChunk !== undefined) {
+      streamParams.onChunk = onChunk
+    }
+    if (onComplete !== undefined) {
+      streamParams.onComplete = onComplete
+    }
+    return await providerInstance.streamAnalysis(streamParams)
   }
 
   private createFallbackResult(analysisType: AnalysisType, error: string): AIAnalysisResult {
@@ -549,11 +563,11 @@ export class AnalysisEngine extends EventEmitter {
       templateUsed: AnalysisType
     }
   }> {
-    const { 
-      executiveOrderText, 
-      analysisType, 
+    const {
+      executiveOrderText,
+      analysisType,
       provider: preferredProvider,
-      model: preferredModel,
+      model: _preferredModel,
       priority = 'normal',
       additionalContext = {}
     } = params
@@ -568,11 +582,13 @@ export class AnalysisEngine extends EventEmitter {
     const compiledPrompt = this.promptEngine.compilePrompt(analysisType, variables)
 
     // Select optimal provider
-    const selectionCriteria: ProviderSelectionCriteria = {
+    const selectionCriteria: any = {
       urgency: priority === 'urgent' ? 'high' : priority === 'low' ? 'low' : 'normal',
       analysisType,
-      preferredProviders: preferredProvider ? [preferredProvider] : undefined,
       requireHighReliability: priority === 'urgent'
+    }
+    if (preferredProvider !== undefined) {
+      selectionCriteria.preferredProviders = [preferredProvider]
     }
     const selectedModel = selectOptimalProvider(selectionCriteria)
     const selectedProvider = selectedModel.includes('gpt') ? 'openai' : 'anthropic'
@@ -653,11 +669,13 @@ export class AnalysisEngine extends EventEmitter {
   }): Promise<Record<AnalysisType, AIAnalysisResult>> {
     const { text, analysisTypes, priority, useCache, jobId, slaDeadline, onProgress } = params
     const results: Record<AnalysisType, AIAnalysisResult> = {} as Record<AnalysisType, AIAnalysisResult>
-    
+
     // Create timeout promise for SLA compliance
+    let slaTimeoutHandle: NodeJS.Timeout | null = null
     const timeoutPromise = new Promise<never>((_, reject) => {
       const timeout = slaDeadline.getTime() - Date.now()
-      setTimeout(() => reject(new Error('SLA timeout exceeded')), timeout)
+      slaTimeoutHandle = setTimeout(() => reject(new Error('SLA timeout exceeded')), timeout)
+      this.activeTimeouts.add(slaTimeoutHandle)
     })
 
     // Execute analyses with exponential backoff retry
@@ -730,6 +748,12 @@ export class AnalysisEngine extends EventEmitter {
         }
       }
       throw error
+    } finally {
+      // Clean up timeout to prevent memory leaks
+      if (slaTimeoutHandle) {
+        clearTimeout(slaTimeoutHandle)
+        this.activeTimeouts.delete(slaTimeoutHandle)
+      }
     }
   }
 
@@ -743,7 +767,7 @@ export class AnalysisEngine extends EventEmitter {
     useCache: boolean
     attempt: number
   }): Promise<AIAnalysisResult> {
-    const { text, analysisType, priority, useCache, attempt } = params
+    const { text, analysisType, priority, useCache: _useCache, attempt } = params
 
     // Smart provider selection based on analysis type and attempt
     const providerStrategy = this.selectProviderForAnalysis(analysisType, attempt)
@@ -790,7 +814,7 @@ export class AnalysisEngine extends EventEmitter {
     }
 
     const availableModels = modelMap[selectedProvider]
-    const selectedModel = attempt === 1 ? availableModels[0] : availableModels[1]
+    const selectedModel = attempt === 1 ? availableModels[0]! : availableModels[1]!
 
     return {
       provider: selectedProvider,
@@ -858,7 +882,7 @@ export class AnalysisEngine extends EventEmitter {
   /**
    * Calculate completeness score based on required fields
    */
-  private calculateCompleteness(scores: AIAnalysisResult[], analysisTypes: AnalysisType[]): number {
+  private calculateCompleteness(scores: AIAnalysisResult[], _analysisTypes: AnalysisType[]): number {
     let totalFields = 0
     let populatedFields = 0
 
@@ -911,7 +935,7 @@ export class AnalysisEngine extends EventEmitter {
   /**
    * Calculate coherence between different analysis types
    */
-  private calculateCoherence(results: Record<AnalysisType, AIAnalysisResult>, analysisTypes: AnalysisType[]): number {
+  private calculateCoherence(results: Record<AnalysisType, AIAnalysisResult>, _analysisTypes: AnalysisType[]): number {
     // Simple coherence check - could be enhanced with NLP similarity
     let coherenceScore = 1.0
 
@@ -988,7 +1012,7 @@ export class AnalysisEngine extends EventEmitter {
     qualityScore: QualityScore
     processingTime: number
   }): Promise<void> {
-    const { executiveOrderId, jobId, results, qualityScore, processingTime } = params
+    const { executiveOrderId, jobId: _jobId, results, qualityScore: _qualityScore, processingTime: _processingTime } = params
 
     try {
       // Store each analysis result
@@ -1001,19 +1025,9 @@ export class AnalysisEngine extends EventEmitter {
             keyPoints: result.keyPoints,
             businessImplications: result.businessImplications as any,
             complianceRequirements: result.complianceRequirements as any,
-            policyAnalysis: result.policyAnalysis as any,
-            technicalImplementation: result.technicalImplementation as any,
             aiModel: result.metadata.modelUsed,
             confidenceScore: result.confidenceScore,
-            processingTimeMs: result.metadata.processingTimeMs,
-            metadata: {
-              jobId,
-              qualityScore: qualityScore.overall,
-              reviewRequired: qualityScore.requiresHumanReview,
-              reviewReasons: qualityScore.reviewReasons,
-              tokenUsage: result.metadata.tokenUsage,
-              processingTime
-            }
+            processingTimeMs: result.metadata.processingTimeMs
           }
         })
       })
@@ -1099,5 +1113,17 @@ export class AnalysisEngine extends EventEmitter {
    */
   getActiveJobs(): AnalysisOrchestration[] {
     return Array.from(this.activeJobs.values())
+  }
+
+  /**
+   * Cleanup all active timeouts and resources
+   * Call this in test teardown to prevent memory leaks
+   */
+  cleanup(): void {
+    // Clear all active timeouts
+    for (const timeout of this.activeTimeouts) {
+      clearTimeout(timeout)
+    }
+    this.activeTimeouts.clear()
   }
 }

@@ -315,7 +315,8 @@ export class ContinuousLearningSystem extends EventEmitter {
   private thresholdCalibrations: Map<string, QualityThresholdCalibration> = new Map()
   private learningCycles: LearningCycle[] = []
   private performanceBaselines: Map<AnalysisType, PerformanceBaseline[]> = new Map()
-  
+  private feedbackProcessingInterval: NodeJS.Timeout | null = null
+
   private learningConfig = {
     feedbackProcessingInterval: 60000, // 1 minute
     optimizationTestingDuration: 7, // days
@@ -1058,7 +1059,7 @@ export class ContinuousLearningSystem extends EventEmitter {
   }
 
   private startFeedbackProcessing(): void {
-    setInterval(() => {
+    this.feedbackProcessingInterval = setInterval(() => {
       this.processPendingFeedback()
     }, this.learningConfig.feedbackProcessingInterval)
   }
@@ -1148,6 +1149,17 @@ export class ContinuousLearningSystem extends EventEmitter {
       await this.optimizePrompts(analysisType)
       await this.learnProviderSelection(analysisType)
       await this.calibrateQualityThresholds(analysisType)
+    }
+  }
+
+  /**
+   * Stop feedback processing and cleanup resources
+   * Call this in test teardown to prevent memory leaks
+   */
+  cleanup(): void {
+    if (this.feedbackProcessingInterval) {
+      clearInterval(this.feedbackProcessingInterval)
+      this.feedbackProcessingInterval = null
     }
   }
 }

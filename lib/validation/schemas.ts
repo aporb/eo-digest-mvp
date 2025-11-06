@@ -346,6 +346,29 @@ export const triggerPipelineSchema = z.object({
   }).optional()
 })
 
+export const pipelineTriggerRequestSchema = z.object({
+  executiveOrderId: z.string().min(1, 'Executive Order ID is required'),
+  analysisTypes: z.array(z.enum(['summary', 'govcon_impact', 'compliance', 'policy_analysis', 'technical_implementation']))
+    .min(1, 'At least one analysis type is required')
+    .max(5, 'Maximum 5 analysis types allowed'),
+  priority: z.enum(['urgent', 'high', 'normal', 'low']).optional().default('normal'),
+  deadline: z.string().datetime().optional(),
+  options: z.object({
+    forceRegenerate: z.boolean().optional().default(false),
+    maxCost: z.number().positive().optional(),
+    requesterUserId: z.string().optional()
+  }).optional().default({})
+})
+
+export const webhookRequestSchema = z.object({
+  eventType: z.enum(['executive_order.published', 'executive_order.updated']),
+  executiveOrderId: z.string().min(1),
+  priority: z.enum(['urgent', 'high', 'normal', 'low']).optional().default('normal'),
+  timestamp: z.string().datetime(),
+  source: z.string().default('federal_register'),
+  metadata: z.record(z.unknown()).optional()
+})
+
 /**
  * Export all schemas
  */
@@ -397,7 +420,9 @@ export const schemas = {
   syncFederalRegister: syncFederalRegisterSchema,
 
   // Pipeline
-  triggerPipeline: triggerPipelineSchema
+  triggerPipeline: triggerPipelineSchema,
+  pipelineTriggerRequest: pipelineTriggerRequestSchema,
+  webhookRequest: webhookRequestSchema
 }
 
 export default schemas

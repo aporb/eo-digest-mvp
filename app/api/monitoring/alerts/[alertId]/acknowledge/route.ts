@@ -10,7 +10,7 @@ import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
  * Acknowledges a specific alert
  */
 export const POST = withSecurityAndValidation({
-  handler: async (request, validated, context) => {
+  handler: async (request, _validated, context) => {
     return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
       try {
         const { params } = context

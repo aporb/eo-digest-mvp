@@ -1,18 +1,21 @@
+// Set environment variables BEFORE any imports
+process.env.OPENAI_API_KEY = 'sk-test-key-1234567890abcdefghijklmnopqrstuvwxyz'
+process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key-1234567890abcdefghijklmnopqrstuvwxyz'
+
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals'
 import { NextRequest, NextResponse } from 'next/server'
 import { createMocks } from 'node-mocks-http'
 import { PrismaClient } from '@prisma/client'
 import { AnalysisEngine } from '@/lib/ai/analysis-engine'
 import { BulkAnalyzer } from '@/lib/ai/bulk-analyzer'
-import { RateLimiter } from '@/lib/api/middleware/rate-limiter'
+import { checkRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 import { AuthenticationManager } from '@/lib/api/middleware/auth'
 import { EODigestSDK } from '@/lib/sdk/eo-digest-sdk'
 
 // Test setup
 const prisma = new PrismaClient()
-const analysisEngine = new AnalysisEngine()
-const bulkAnalyzer = new BulkAnalyzer()
-const rateLimiter = RateLimiter.getInstance()
+let analysisEngine: AnalysisEngine
+let bulkAnalyzer: BulkAnalyzer
 const authManager = AuthenticationManager.getInstance()
 
 // Mock data
@@ -50,15 +53,19 @@ const mockAPIKey = {
 
 describe('API Integration Tests', () => {
   beforeAll(async () => {
+    // Initialize services
+    analysisEngine = new AnalysisEngine()
+    bulkAnalyzer = new BulkAnalyzer()
+
     // Setup test database
     await prisma.user.create({
       data: mockUser
     })
-    
+
     await prisma.executiveOrder.create({
       data: mockExecutiveOrder
     })
-    
+
     await prisma.apiKey.create({
       data: mockAPIKey
     })
@@ -128,46 +135,49 @@ describe('API Integration Tests', () => {
   describe('Rate Limiting', () => {
     it('should allow requests within rate limit', async () => {
       const request = new NextRequest('http://localhost/api/test', {
-        headers: { 'x-user-id': mockUser.id }
+        headers: { 'x-forwarded-for': mockUser.id }
       })
 
-      const result = await rateLimiter.checkRateLimit(mockUser.id, mockUser.tier, 1, 'test')
-      
+      const result = checkRateLimit(request, RATE_LIMIT_CONFIGS.api)
+
       expect(result.allowed).toBe(true)
       expect(result.remaining).toBeGreaterThan(0)
-      expect(result.tier).toBe('Pro')
+      expect(result.resetTime).toBeGreaterThan(Date.now())
     })
 
     it('should reject requests exceeding rate limit', async () => {
-      const userId = 'rate-limit-test-user'
-      
+      const request = new NextRequest('http://localhost/api/test', {
+        headers: { 'x-forwarded-for': 'rate-limit-test-ip' }
+      })
+
       // Make requests up to the limit
-      for (let i = 0; i < 200; i++) {
-        await rateLimiter.checkRateLimit(userId, 'free', 1, 'test')
+      for (let i = 0; i < RATE_LIMIT_CONFIGS.api.maxRequests; i++) {
+        checkRateLimit(request, RATE_LIMIT_CONFIGS.api)
       }
-      
+
       // This should be rejected
-      const result = await rateLimiter.checkRateLimit(userId, 'free', 1, 'test')
-      
+      const result = checkRateLimit(request, RATE_LIMIT_CONFIGS.api)
+
       expect(result.allowed).toBe(false)
-      expect(result.retryAfter).toBeGreaterThan(0)
+      expect(result.remaining).toBeLessThanOrEqual(0)
     })
 
     it('should handle burst limits', async () => {
-      const userId = 'burst-test-user'
-      
+      const request = new NextRequest('http://localhost/api/test', {
+        headers: { 'x-forwarded-for': 'burst-test-ip' }
+      })
+
       // Make burst requests
-      const promises = []
+      const results = []
       for (let i = 0; i < 10; i++) {
-        promises.push(rateLimiter.checkRateLimit(userId, 'free', 1, 'test'))
+        results.push(checkRateLimit(request, RATE_LIMIT_CONFIGS.api))
       }
-      
-      const results = await Promise.all(promises)
+
       const allowedCount = results.filter(r => r.allowed).length
-      
-      // Should allow some but not all due to burst limiting
-      expect(allowedCount).toBeLessThan(10)
-      expect(allowedCount).toBeGreaterThan(0)
+
+      // All should be allowed since we're under the limit (100 requests per 15 min)
+      expect(allowedCount).toBe(10)
+      expect(results[0].allowed).toBe(true)
     })
   })
 
@@ -622,16 +632,16 @@ describe('API Integration Tests', () => {
   describe('Performance Tests', () => {
     it('should handle concurrent requests', async () => {
       const concurrentRequests = 10
-      const promises = []
+      const results = []
 
       for (let i = 0; i < concurrentRequests; i++) {
-        const promise = rateLimiter.checkRateLimit(`concurrent-user-${i}`, 'pro', 1, 'test')
-        promises.push(promise)
+        const request = new NextRequest('http://localhost/api/test', {
+          headers: { 'x-forwarded-for': `concurrent-ip-${i}` }
+        })
+        results.push(checkRateLimit(request, RATE_LIMIT_CONFIGS.api))
       }
 
-      const results = await Promise.all(promises)
-      
-      // All requests should be allowed for different users
+      // All requests should be allowed for different IPs
       expect(results.every(r => r.allowed)).toBe(true)
     })
 

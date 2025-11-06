@@ -153,13 +153,22 @@ export async function POST(request: NextRequest) {
       const body = await request.json()
       const validatedData = createEOSchema.parse(body)
 
-      // Convert date strings to Date objects
-      const executiveOrderData = {
-        ...validatedData,
+      // Convert date strings to Date objects and filter undefined values for Prisma strictness
+      const executiveOrderData: any = {
+        documentNumber: validatedData.documentNumber,
+        title: validatedData.title,
         signingDate: new Date(validatedData.signingDate),
         publicationDate: new Date(validatedData.publicationDate),
+        president: validatedData.president,
+        fullText: validatedData.fullText,
+        sourceSystem: validatedData.sourceSystem,
         qualityScore: 0.8, // Default quality score
       }
+
+      // Only add optional fields if they are not undefined
+      if (validatedData.summary !== undefined) executiveOrderData.summary = validatedData.summary
+      if (validatedData.htmlUrl !== undefined) executiveOrderData.htmlUrl = validatedData.htmlUrl
+      if (validatedData.pdfUrl !== undefined) executiveOrderData.pdfUrl = validatedData.pdfUrl
 
       const executiveOrder = await prisma.executiveOrder.create({
         data: executiveOrderData,
@@ -178,10 +187,14 @@ export async function POST(request: NextRequest) {
 
     } catch (error) {
       // SECURITY FIX: Enhanced error logging and sanitization
+      const ip = request.headers.get('x-forwarded-for')?.split(',')[0] ||
+        request.headers.get('x-real-ip') ||
+        'unknown'
+
       console.error('Error creating executive order:', {
         timestamp: new Date().toISOString(),
         error: error instanceof Error ? error.message : 'Unknown error',
-        ip: request.ip,
+        ip,
         userAgent: request.headers.get('user-agent'),
         type: 'create_eo_error'
       })

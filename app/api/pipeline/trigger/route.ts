@@ -3,30 +3,9 @@ import { z } from 'zod'
 import { WorkflowOrchestrator } from '@/lib/pipeline/workflow-orchestrator'
 import { pipelineMonitor } from '@/lib/pipeline/monitor'
 import { PrismaClient } from '@prisma/client'
-
-// Request validation schemas
-const TriggerRequestSchema = z.object({
-  executiveOrderId: z.string().min(1, 'Executive Order ID is required'),
-  analysisTypes: z.array(z.enum(['summary', 'govcon_impact', 'compliance', 'policy_analysis', 'technical_implementation']))
-    .min(1, 'At least one analysis type is required')
-    .max(5, 'Maximum 5 analysis types allowed'),
-  priority: z.enum(['urgent', 'high', 'normal', 'low']).optional().default('normal'),
-  deadline: z.string().datetime().optional(),
-  options: z.object({
-    forceRegenerate: z.boolean().optional().default(false),
-    maxCost: z.number().positive().optional(),
-    requesterUserId: z.string().optional()
-  }).optional().default({})
-})
-
-const WebhookRequestSchema = z.object({
-  eventType: z.enum(['executive_order.published', 'executive_order.updated']),
-  executiveOrderId: z.string().min(1),
-  priority: z.enum(['urgent', 'high', 'normal', 'low']).optional().default('normal'),
-  timestamp: z.string().datetime(),
-  source: z.string().default('federal_register'),
-  metadata: z.record(z.unknown()).optional()
-})
+import { withSecurity } from '@/lib/security/middleware'
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
+import { schemas } from '@/lib/validation/schemas'
 
 
 // Rate limiting - simple in-memory store (use Redis in production)
@@ -65,7 +44,9 @@ async function initializeServices() {
  * Rate limiting middleware
  */
 function checkRateLimit(request: NextRequest): boolean {
-  const clientIP = request.ip || request.headers.get('x-forwarded-for') || 'unknown'
+  const clientIP = request.headers.get('x-forwarded-for')?.split(',')[0] ||
+    request.headers.get('x-real-ip') ||
+    'unknown'
   const now = Date.now()
   
   const clientData = rateLimitStore.get(clientIP)
@@ -114,115 +95,125 @@ function validateWebhookSignature(request: NextRequest, body: string): boolean {
  * POST /api/pipeline/trigger
  * Manual trigger endpoint for EO analysis pipeline
  */
-export async function POST(request: NextRequest) {
+export const POST = withSecurity(async (request: NextRequest) => {
   return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
-  try {
-    await initializeServices()
-    
-    // Rate limiting
-    if (!checkRateLimit(request)) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded. Please try again later.' },
-        { status: 429 }
-      )
-    }
-    
-    // Authentication
-    if (!authenticate(request)) {
-      return NextResponse.json(
-        { error: 'Unauthorized. Valid API key required.' },
-        { status: 401 }
-      )
-    }
-    
-    // Parse and validate request body
-    const body = await request.json()
-    const validatedRequest = TriggerRequestSchema.parse(body)
-    
-    // Verify Executive Order exists
-    const executiveOrder = await prisma!.executiveOrder.findUnique({
-      where: { id: validatedRequest.executiveOrderId },
-      select: { id: true, title: true, documentNumber: true, fullText: true }
-    })
-    
-    if (!executiveOrder) {
-      return NextResponse.json(
-        { error: `Executive Order ${validatedRequest.executiveOrderId} not found` },
-        { status: 404 }
-      )
-    }
-    
-    if (!executiveOrder.fullText || executiveOrder.fullText.length < 100) {
-      return NextResponse.json(
-        { error: 'Executive Order content is insufficient for analysis' },
-        { status: 400 }
-      )
-    }
-    
-    // Calculate deadline if not provided
-    const deadline = validatedRequest.deadline 
-      ? new Date(validatedRequest.deadline)
-      : new Date(Date.now() + 30 * 60 * 1000) // 30 minutes from now
-    
-    // Submit job to pipeline
-    const jobId = await orchestrator!.submitJob({
-      executiveOrderId: validatedRequest.executiveOrderId,
-      analysisTypes: validatedRequest.analysisTypes,
-      priority: validatedRequest.priority,
-      deadline,
-      options: {
-        forceRegenerate: validatedRequest.options.forceRegenerate,
-        maxCost: validatedRequest.options.maxCost,
-        requesterUserId: validatedRequest.options.requesterUserId
+    try {
+      await initializeServices()
+
+      // Rate limiting
+      if (!checkRateLimit(request)) {
+        return NextResponse.json(
+          { error: 'Rate limit exceeded. Please try again later.' },
+          { status: 429 }
+        )
       }
-    })
-    
-    // Get initial job status
-    const jobStatus = await orchestrator!.getJobStatus(jobId)
-    const workflowProgress = await orchestrator!.getWorkflowProgress(jobId)
-    
-    return NextResponse.json({
-      success: true,
-      jobId,
-      message: 'Analysis pipeline triggered successfully',
-      executiveOrder: {
-        id: executiveOrder.id,
-        title: executiveOrder.title,
-        documentNumber: executiveOrder.documentNumber
-      },
-      analysisTypes: validatedRequest.analysisTypes,
-      priority: validatedRequest.priority,
-      deadline: deadline.toISOString(),
-      estimatedCompletionTime: new Date(Date.now() + 25 * 60 * 1000).toISOString(), // Estimate 25 minutes
-      status: jobStatus?.status || 'pending',
-      progress: workflowProgress,
-      monitoringUrl: `/api/pipeline/status/${jobId}`
-    }, { status: 201 })
-    
-  } catch (error) {
-    console.error('Pipeline trigger error:', error)
-    
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { 
-          error: 'Invalid request data',
-          details: error.errors.map(e => `${e.path.join('.')}: ${e.message}`)
+
+      // Authentication
+      if (!authenticate(request)) {
+        return NextResponse.json(
+          { error: 'Unauthorized. Valid API key required.' },
+          { status: 401 }
+        )
+      }
+
+      // Parse and validate request body
+      const body = await request.json()
+      const validatedRequest = schemas.pipelineTriggerRequest.parse(body)
+      
+      // Verify Executive Order exists
+      const executiveOrder = await prisma!.executiveOrder.findUnique({
+        where: { id: validatedRequest.executiveOrderId },
+        select: { id: true, title: true, documentNumber: true, fullText: true }
+      })
+      
+      if (!executiveOrder) {
+        return NextResponse.json(
+          { error: `Executive Order ${validatedRequest.executiveOrderId} not found` },
+          { status: 404 }
+        )
+      }
+      
+      if (!executiveOrder.fullText || executiveOrder.fullText.length < 100) {
+        return NextResponse.json(
+          { error: 'Executive Order content is insufficient for analysis' },
+          { status: 400 }
+        )
+      }
+      
+      // Calculate deadline if not provided
+      const deadline = validatedRequest.deadline 
+        ? new Date(validatedRequest.deadline)
+        : new Date(Date.now() + 30 * 60 * 1000) // 30 minutes from now
+      
+      // Build options, filtering undefined values for TypeScript strictness
+      const options: any = {
+        forceRegenerate: validatedRequest.options.forceRegenerate
+      }
+      if (validatedRequest.options.maxCost !== undefined) {
+        options.maxCost = validatedRequest.options.maxCost
+      }
+      if (validatedRequest.options.requesterUserId !== undefined) {
+        options.requesterUserId = validatedRequest.options.requesterUserId
+      }
+
+      // Submit job to pipeline
+      const jobId = await orchestrator!.submitJob({
+        executiveOrderId: validatedRequest.executiveOrderId,
+        analysisTypes: validatedRequest.analysisTypes,
+        priority: validatedRequest.priority,
+        deadline,
+        options
+      })
+      
+      // Get initial job status
+      const jobStatus = await orchestrator!.getJobStatus(jobId)
+      const workflowProgress = await orchestrator!.getWorkflowProgress(jobId)
+      
+      return NextResponse.json({
+        success: true,
+        jobId,
+        message: 'Analysis pipeline triggered successfully',
+        executiveOrder: {
+          id: executiveOrder.id,
+          title: executiveOrder.title,
+          documentNumber: executiveOrder.documentNumber
         },
-        { status: 400 }
+        analysisTypes: validatedRequest.analysisTypes,
+        priority: validatedRequest.priority,
+        deadline: deadline.toISOString(),
+        estimatedCompletionTime: new Date(Date.now() + 25 * 60 * 1000).toISOString(), // Estimate 25 minutes
+        status: jobStatus?.status || 'pending',
+        progress: workflowProgress,
+        monitoringUrl: `/api/pipeline/status/${jobId}`
+      }, { status: 201 })
+      
+    } catch (error) {
+      console.error('Pipeline trigger error:', error)
+
+      if (error instanceof z.ZodError) {
+        return NextResponse.json(
+          {
+            error: 'Invalid request data',
+            details: error.errors.map(e => `${e.path.join('.')}: ${e.message}`)
+          },
+          { status: 400 }
+        )
+      }
+
+      return NextResponse.json(
+        { error: 'Internal server error occurred while triggering pipeline' },
+        { status: 500 }
       )
     }
-    
-    return NextResponse.json(
-      { error: 'Internal server error occurred while triggering pipeline' },
-      { status: 500 }
-    )
-  }
-}
+  })
+})
 
 /**
  * POST /api/pipeline/trigger?webhook=true
  * Webhook endpoint for automated triggers from Federal Register API
+ * TODO: Export this function when webhook routing is implemented
  */
+// @ts-expect-error - Unused function reserved for future webhook routing
 async function POST_WEBHOOK(request: NextRequest) {
   try {
     await initializeServices()
@@ -238,7 +229,7 @@ async function POST_WEBHOOK(request: NextRequest) {
     }
     
     // Parse webhook payload
-    const webhookData = WebhookRequestSchema.parse(JSON.parse(body))
+    const webhookData = schemas.webhookRequest.parse(JSON.parse(body))
     
     console.log(`Webhook received: ${webhookData.eventType} for EO ${webhookData.executiveOrderId}`)
     
@@ -265,14 +256,14 @@ async function POST_WEBHOOK(request: NextRequest) {
     const analysisTypes = [
       'summary',
       'govcon_impact',
-      'compliance', 
+      'compliance',
       'policy_analysis',
       'technical_implementation'
-    ]
+    ] as const
     
     const jobId = await orchestrator!.submitJob({
       executiveOrderId: webhookData.executiveOrderId,
-      analysisTypes,
+      analysisTypes: [...analysisTypes],
       priority: webhookData.priority,
       deadline: new Date(Date.now() + 30 * 60 * 1000), // 30-minute SLA
       options: {
@@ -314,74 +305,78 @@ async function POST_WEBHOOK(request: NextRequest) {
  * GET /api/pipeline/trigger/status/:jobId
  * Get job status and progress
  */
-export async function GET(request: NextRequest) {
-  try {
-    await initializeServices()
-    
-    const url = new URL(request.url)
-    const jobId = url.pathname.split('/').pop()
-    
-    if (!jobId) {
-      return NextResponse.json(
-        { error: 'Job ID is required' },
-        { status: 400 }
-      )
-    }
-    
-    // Authentication for status endpoints
-    if (!authenticate(request)) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      )
-    }
-    
-    // Get job status and progress
-    const jobStatus = await orchestrator!.getJobStatus(jobId)
-    if (!jobStatus) {
-      return NextResponse.json(
-        { error: 'Job not found' },
-        { status: 404 }
-      )
-    }
-    
-    const workflowProgress = await orchestrator!.getWorkflowProgress(jobId)
-    
-    return NextResponse.json({
-      jobId,
-      status: jobStatus.status,
-      priority: jobStatus.priority,
-      createdAt: jobStatus.createdAt.toISOString(),
-      startedAt: jobStatus.startedAt?.toISOString(),
-      completedAt: jobStatus.completedAt?.toISOString(),
-      deadline: jobStatus.deadline?.toISOString(),
-      progress: workflowProgress,
-      analysisTypes: jobStatus.analysisTypes,
-      results: Object.keys(jobStatus.results),
-      errors: Object.keys(jobStatus.errors),
-      metadata: {
-        estimatedDuration: jobStatus.metadata.estimatedDuration,
-        actualDuration: jobStatus.metadata.actualDuration,
-        costEstimate: jobStatus.metadata.costEstimate,
-        actualCost: jobStatus.metadata.actualCost,
-        retryCount: jobStatus.retryCount
+export const GET = withSecurity(async (request: NextRequest) => {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+    try {
+      await initializeServices()
+      
+      const url = new URL(request.url)
+      const jobId = url.pathname.split('/').pop()
+      
+      if (!jobId) {
+        return NextResponse.json(
+          { error: 'Job ID is required' },
+          { status: 400 }
+        )
       }
-    })
-    
-  } catch (error) {
-    console.error('Status retrieval error:', error)
-    return NextResponse.json(
-      { error: 'Failed to retrieve job status' },
-      { status: 500 }
-    )
-  }
-}
+      
+      // Authentication for status endpoints
+      if (!authenticate(request)) {
+        return NextResponse.json(
+          { error: 'Unauthorized' },
+          { status: 401 }
+        )
+      }
+      
+      // Get job status and progress
+      const jobStatus = await orchestrator!.getJobStatus(jobId)
+      if (!jobStatus) {
+        return NextResponse.json(
+          { error: 'Job not found' },
+          { status: 404 }
+        )
+      }
+      
+      const workflowProgress = await orchestrator!.getWorkflowProgress(jobId)
+      
+      return NextResponse.json({
+        jobId,
+        status: jobStatus.status,
+        priority: jobStatus.priority,
+        createdAt: jobStatus.createdAt.toISOString(),
+        startedAt: jobStatus.startedAt?.toISOString(),
+        completedAt: jobStatus.completedAt?.toISOString(),
+        deadline: jobStatus.deadline?.toISOString(),
+        progress: workflowProgress,
+        analysisTypes: jobStatus.analysisTypes,
+        results: Object.keys(jobStatus.results),
+        errors: Object.keys(jobStatus.errors),
+        metadata: {
+          estimatedDuration: jobStatus.metadata.estimatedDuration,
+          actualDuration: jobStatus.metadata.actualDuration,
+          costEstimate: jobStatus.metadata.costEstimate,
+          actualCost: jobStatus.metadata.actualCost,
+          retryCount: jobStatus.retryCount
+        }
+      })
+
+    } catch (error) {
+      console.error('Status retrieval error:', error)
+      return NextResponse.json(
+        { error: 'Failed to retrieve job status' },
+        { status: 500 }
+      )
+    }
+  })
+})
 
 /**
  * GET /api/pipeline/trigger/health
  * System health and monitoring endpoint
+ * TODO: Export this function when health check routing is implemented
  */
-async function GET_HEALTH(request: NextRequest) {
+// @ts-expect-error - Unused function reserved for future health check routing
+async function GET_HEALTH(_request: NextRequest) {
   try {
     await initializeServices()
     
@@ -426,32 +421,34 @@ async function GET_HEALTH(request: NextRequest) {
 
 /**
  * Route handler that determines the action based on query parameters
+ * TODO: Uncomment and export this handler when implementing unified routing
+ *
+ * async function handler(request: NextRequest) {
+ *   const url = new URL(request.url)
+ *   const isWebhook = url.searchParams.get('webhook') === 'true'
+ *   const isHealth = url.pathname.endsWith('/health')
+ *   const isStatus = url.pathname.includes('/status/')
+ *
+ *   if (request.method === 'POST') {
+ *     if (isWebhook) {
+ *       return POST_WEBHOOK(request)
+ *     } else {
+ *       return POST(request)
+ *     }
+ *   } else if (request.method === 'GET') {
+ *     if (isHealth) {
+ *       return GET_HEALTH(request)
+ *     } else if (isStatus) {
+ *       return GET(request)
+ *     }
+ *   }
+ *
+ *   return NextResponse.json(
+ *     { error: 'Method not allowed' },
+ *     { status: 405 }
+ *   )
+ * }
  */
-async function handler(request: NextRequest) {
-  const url = new URL(request.url)
-  const isWebhook = url.searchParams.get('webhook') === 'true'
-  const isHealth = url.pathname.endsWith('/health')
-  const isStatus = url.pathname.includes('/status/')
-  
-  if (request.method === 'POST') {
-    if (isWebhook) {
-      return POST_WEBHOOK(request)
-    } else {
-      return POST(request)
-    }
-  } else if (request.method === 'GET') {
-    if (isHealth) {
-      return GET_HEALTH(request)
-    } else if (isStatus) {
-      return GET(request)
-    }
-  }
-  
-  return NextResponse.json(
-    { error: 'Method not allowed' },
-    { status: 405 }
-  )
-}
 
 // Export individual methods for Next.js API routing
 // Note: GET and POST are already exported above

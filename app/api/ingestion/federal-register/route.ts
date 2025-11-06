@@ -28,11 +28,12 @@ export async function POST(request: NextRequest) {
     console.log(`Starting Federal Register ingestion since ${since_date || 'all time'}`)
 
     // Fetch Executive Orders from Federal Register
-    const response = await federalRegisterAPI.getExecutiveOrders({
-      page,
-      per_page,
-      publication_date: since_date ? { gte: since_date } : undefined
-    })
+    // Build params, filtering out undefined values for TypeScript strictness
+    const params: any = { page, per_page }
+    if (since_date) {
+      params.publication_date = { gte: since_date }
+    }
+    const response = await federalRegisterAPI.getExecutiveOrders(params)
 
     console.log(`Fetched ${response.results.length} Executive Orders from Federal Register`)
 

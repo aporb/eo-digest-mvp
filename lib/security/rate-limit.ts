@@ -3,7 +3,7 @@
  * Prevents DoS attacks and brute force attempts
  */
 
-import { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
 // In-memory store for development (use Redis in production)
 const rateLimitStore = new Map<string, { count: number; resetTime: number }>()
@@ -256,25 +256,27 @@ export async function withRateLimit<T>(
   request: NextRequest,
   config: RateLimitConfig,
   handler: () => Promise<T>
-): Promise<T | Response> {
+): Promise<T | NextResponse> {
   const result = checkRateLimit(request, config)
-  
+
   if (!result.allowed) {
-    return new Response(
-      JSON.stringify({
+    const response = NextResponse.json(
+      {
         error: 'Too many requests',
         message: 'Rate limit exceeded. Please try again later.',
         retryAfter: Math.ceil((result.resetTime - Date.now()) / 1000)
-      }),
-      {
-        status: 429,
-        headers: {
-          'Content-Type': 'application/json',
-          ...getRateLimitHeaders(result)
-        }
-      }
+      },
+      { status: 429 }
     )
+
+    // Add rate limit headers
+    const headers = getRateLimitHeaders(result)
+    Object.entries(headers).forEach(([key, value]) => {
+      response.headers.set(key, value)
+    })
+
+    return response
   }
-  
+
   return handler()
 }

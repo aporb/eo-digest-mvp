@@ -34,9 +34,13 @@ export const GET = withSecurity(async (request: NextRequest) => {
       }
 
       // Log authentication failure for security monitoring
+      const ip = request.headers.get('x-forwarded-for')?.split(',')[0] ||
+        request.headers.get('x-real-ip') ||
+        'unknown'
+
       console.warn('Authentication callback failed', {
         timestamp: new Date().toISOString(),
-        ip: request.ip,
+        ip,
         userAgent: request.headers.get('user-agent'),
         error: error?.message,
         type: 'auth_failure'

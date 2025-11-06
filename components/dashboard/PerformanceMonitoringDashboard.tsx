@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   Card,
   CardContent,
@@ -39,11 +39,9 @@ import {
   Clock,
   DollarSign,
   TrendingUp,
-  TrendingDown,
   AlertTriangle,
   CheckCircle,
   XCircle,
-  Zap,
   Target,
   Server,
   Users,
@@ -112,18 +110,20 @@ const PerformanceMonitoringDashboard: React.FC = () => {
   const [slaMetrics, setSlaMetrics] = useState<SLAMetrics | null>(null)
   const [costMetrics, setCostMetrics] = useState<CostMetrics | null>(null)
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null)
-  const [selectedTimeframe, setSelectedTimeframe] = useState<'1h' | '6h' | '24h' | '7d'>('6h')
-  const [autoRefresh, setAutoRefresh] = useState(true)
-  const [lastUpdate, setLastUpdate] = useState<Date>(new Date())
+  const [selectedTimeframe, _setSelectedTimeframe] = useState<'1h' | '6h' | '24h' | '7d'>('6h')
+  const [autoRefresh, _setAutoRefresh] = useState(true)
+  const [lastUpdate, _setLastUpdate] = useState<Date>(new Date())
 
   // Fetch data on component mount and periodically
   useEffect(() => {
     fetchDashboardData()
-    
+
     if (autoRefresh) {
       const interval = setInterval(fetchDashboardData, 30000) // 30 seconds
       return () => clearInterval(interval)
     }
+
+    return () => {} // No-op cleanup when autoRefresh is false
   }, [selectedTimeframe, autoRefresh])
 
   // Mock data fetching (replace with real API calls)
@@ -143,7 +143,7 @@ const PerformanceMonitoringDashboard: React.FC = () => {
       setSlaMetrics(slaData)
       setCostMetrics(costData)
       setSystemHealth(healthData)
-      setLastUpdate(new Date())
+      _setLastUpdate(new Date())
     } catch (error) {
       console.error('Error fetching dashboard data:', error)
     }
@@ -380,7 +380,7 @@ const PerformanceMonitoringDashboard: React.FC = () => {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">
-                      {formatDuration(metrics[metrics.length - 1].averageLatency)}
+                      {formatDuration(metrics[metrics.length - 1]?.averageLatency ?? 0)}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Target: under 30m
@@ -395,7 +395,7 @@ const PerformanceMonitoringDashboard: React.FC = () => {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">
-                      {metrics[metrics.length - 1].throughput.toFixed(1)}
+                      {(metrics[metrics.length - 1]?.throughput ?? 0).toFixed(1)}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       analyses/hour

@@ -7,17 +7,17 @@ export abstract class BaseAIProvider implements AIProviderInterface {
 
   protected validateInput(text: string, analysisType: AnalysisType): void {
     if (!text || text.trim().length === 0) {
-      throw new AIProviderError('Input text cannot be empty', this.name, this.models[0], false)
+      throw new AIProviderError('Input text cannot be empty', this.name, this.models[0]!, false)
     }
 
     if (!this.isValidAnalysisType(analysisType)) {
-      throw new AIProviderError(`Invalid analysis type: ${analysisType}`, this.name, this.models[0], false)
+      throw new AIProviderError(`Invalid analysis type: ${analysisType}`, this.name, this.models[0]!, false)
     }
 
     // Check text length (approximate token count)
     const estimatedTokens = Math.ceil(text.length / 4)
     if (estimatedTokens > 100000) { // Conservative limit
-      throw new AIProviderError('Input text is too long', this.name, this.models[0], false)
+      throw new AIProviderError('Input text is too long', this.name, this.models[0]!, false)
     }
   }
 

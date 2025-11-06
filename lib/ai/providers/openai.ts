@@ -12,7 +12,7 @@ export class OpenAIProvider extends BaseAIProvider {
     super()
     
     if (!AI_CONFIG.OPENAI_API_KEY) {
-      throw new AIProviderError('OpenAI API key not configured', this.name, this.models[0], false)
+      throw new AIProviderError('OpenAI API key not configured', this.name, this.models[0]!, false)
     }
 
     this.client = new OpenAI({
@@ -36,7 +36,7 @@ export class OpenAIProvider extends BaseAIProvider {
 
   getEstimatedTime(inputTokens: number, model: AIModel): number {
     if (!this.validateModel(model)) {
-      return MODEL_PERFORMANCE[this.models[0]].avgResponseTimeMs
+      return MODEL_PERFORMANCE[this.models[0]!].avgResponseTimeMs
     }
     
     // Base time + scaling factor for input tokens

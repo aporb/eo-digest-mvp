@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pipelineMonitor } from '@/lib/pipeline/monitor'
 import { WorkflowOrchestrator } from '@/lib/pipeline/workflow-orchestrator'
+import { withSecurity } from '@/lib/security/middleware'
+import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
 let orchestrator: WorkflowOrchestrator | null = null
 
@@ -14,7 +16,7 @@ async function initializeServices() {
     })
     await orchestrator.start()
   }
-  
+
   await pipelineMonitor.startMonitoring()
 }
 
@@ -22,9 +24,8 @@ async function initializeServices() {
  * GET /api/pipeline/dashboard
  * Real-time monitoring dashboard data
  */
-import { withRateLimit, RATE_LIMIT_CONFIGS } from '@/lib/security/rate-limit'
 
-export async function GET(request: NextRequest) {
+export const GET = withSecurity(async (request: NextRequest) => {
   return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
   try {
     await initializeServices()
@@ -185,7 +186,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Dashboard data retrieval error:', error)
     return NextResponse.json(
-      { 
+      {
         error: 'Failed to retrieve dashboard data',
         timestamp: new Date().toISOString(),
         systemHealth: { overall: false, status: 'error' }
@@ -193,83 +194,88 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     )
   }
-}
+  })
+})
 
 /**
  * POST /api/pipeline/dashboard/alerts/resolve
  * Resolve alerts
  */
-export async function POST(request: NextRequest) {
-  try {
-    await initializeServices()
-    
-    const body = await request.json()
-    const { alertIds } = body
-    
-    if (!Array.isArray(alertIds)) {
+export const POST = withSecurity(async (request: NextRequest) => {
+  return withRateLimit(request, RATE_LIMIT_CONFIGS.api, async () => {
+    try {
+      await initializeServices()
+
+      const body = await request.json()
+      const { alertIds } = body
+      
+      if (!Array.isArray(alertIds)) {
+        return NextResponse.json(
+          { error: 'alertIds must be an array' },
+          { status: 400 }
+        )
+      }
+      
+      // Resolve alerts
+      for (const alertId of alertIds) {
+        pipelineMonitor.resolveAlert(alertId)
+      }
+      
+      return NextResponse.json({
+        success: true,
+        message: `Resolved ${alertIds.length} alerts`,
+        resolvedAlerts: alertIds
+      })
+      
+    } catch (error) {
+      console.error('Alert resolution error:', error)
       return NextResponse.json(
-        { error: 'alertIds must be an array' },
-        { status: 400 }
+        { error: 'Failed to resolve alerts' },
+        { status: 500 }
       )
     }
-    
-    // Resolve alerts
-    for (const alertId of alertIds) {
-      pipelineMonitor.resolveAlert(alertId)
-    }
-    
-    return NextResponse.json({
-      success: true,
-      message: `Resolved ${alertIds.length} alerts`,
-      resolvedAlerts: alertIds
-    })
-    
-  } catch (error) {
-    console.error('Alert resolution error:', error)
-    return NextResponse.json(
-      { error: 'Failed to resolve alerts' },
-      { status: 500 }
-    )
-  }
-}
+  })
+})
 
 /**
  * GET /api/pipeline/dashboard/export
  * Export metrics for external monitoring systems (Prometheus, Grafana, etc.)
+ * TODO: Uncomment and export this function when the /export route is implemented
+ *
+ * async function GET_EXPORT(request: NextRequest) {
+ *   try {
+ *     await initializeServices()
+ *
+ *     const url = new URL(request.url)
+ *     const format = url.searchParams.get('format') || 'json'
+ *
+ *     const exportData = await pipelineMonitor.exportMetrics()
+ *
+ *     if (format === 'prometheus') {
+ *       // Convert to Prometheus format
+ *       let prometheusMetrics = '# HELP pipeline_metrics EO Analysis Pipeline Metrics\n'
+ *       prometheusMetrics += '# TYPE pipeline_metrics gauge\n'
+ *
+ *       for (const [metricName, value] of Object.entries(exportData.metrics)) {
+ *         const cleanName = metricName.replace(/\./g, '_')
+ *         prometheusMetrics += `${cleanName} ${value}\n`
+ *       }
+ *
+ *       return new NextResponse(prometheusMetrics, {
+ *         headers: {
+ *           'Content-Type': 'text/plain; charset=utf-8'
+ *         }
+ *       })
+ *     }
+ *
+ *     return NextResponse.json(exportData)
+ *
+ *   } catch (error) {
+ *     console.error('Metrics export error:', error)
+ *     return NextResponse.json(
+ *       { error: 'Failed to export metrics' },
+ *       { status: 500 }
+ *     )
+ *   }
+ * }
  */
-async function GET_EXPORT(request: NextRequest) {
-  try {
-    await initializeServices()
-    
-    const url = new URL(request.url)
-    const format = url.searchParams.get('format') || 'json'
-    
-    const exportData = await pipelineMonitor.exportMetrics()
-    
-    if (format === 'prometheus') {
-      // Convert to Prometheus format
-      let prometheusMetrics = '# HELP pipeline_metrics EO Analysis Pipeline Metrics\n'
-      prometheusMetrics += '# TYPE pipeline_metrics gauge\n'
-      
-      for (const [metricName, value] of Object.entries(exportData.metrics)) {
-        const cleanName = metricName.replace(/\./g, '_')
-        prometheusMetrics += `${cleanName} ${value}\n`
-      }
-      
-      return new NextResponse(prometheusMetrics, {
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8'
-        }
-      })
-    }
-    
-    return NextResponse.json(exportData)
-    
-  } catch (error) {
-    console.error('Metrics export error:', error)
-    return NextResponse.json(
-      { error: 'Failed to export metrics' },
-      { status: 500 }
-    )
-  }
-}

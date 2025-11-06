@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { FileText, Zap, Shield, Building, ArrowRight, Clock, Target, BarChart3 } from 'lucide-react'
+import { FileText, Shield, Building, ArrowRight, Clock, BarChart3 } from 'lucide-react'
 
 export default function HomePage() {
   return (
@@ -27,7 +27,7 @@ export default function HomePage() {
               <ArrowRight className="h-5 w-5" />
             </Link>
             <Link
-              href="/auth"
+              href="/auth/signin"
               className="btn-outline inline-flex items-center gap-2 text-lg px-8 py-4 h-auto"
             >
               Get Started

@@ -12,9 +12,6 @@ import {
   Activity,
   DollarSign,
   Clock,
-  TrendingUp,
-  TrendingDown,
-  RefreshCw,
   CheckCircle,
   XCircle,
   Eye,
@@ -208,13 +205,13 @@ export function AlertingDashboard() {
   }
 
   // Get severity color
-  const getSeverityColor = (severity: string) => {
+  const getSeverityColor = (severity: string): "default" | "destructive" | "outline" | "secondary" => {
     switch (severity) {
       case 'critical': return 'destructive'
       case 'error': return 'destructive'
-      case 'warning': return 'yellow'
-      case 'info': return 'blue'
-      default: return 'gray'
+      case 'warning': return 'secondary'
+      case 'info': return 'outline'
+      default: return 'default'
     }
   }
 

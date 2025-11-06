@@ -60,8 +60,8 @@ export const GET = withSecurityAndValidation({
         const federalRegisterUrl = new URL('https://www.federalregister.gov/api/v1/documents.json')
         federalRegisterUrl.searchParams.set('conditions[type]', 'PRESDOCU')
         federalRegisterUrl.searchParams.set('conditions[presidential_document_type]', 'executive_order')
-        federalRegisterUrl.searchParams.set('conditions[publication_date][gte]', startDate.toISOString().split('T')[0])
-        federalRegisterUrl.searchParams.set('conditions[publication_date][lte]', endDate.toISOString().split('T')[0])
+        federalRegisterUrl.searchParams.set('conditions[publication_date][gte]', startDate.toISOString().split('T')[0]!)
+        federalRegisterUrl.searchParams.set('conditions[publication_date][lte]', endDate.toISOString().split('T')[0]!)
         federalRegisterUrl.searchParams.set('per_page', query.limit.toString())
         federalRegisterUrl.searchParams.set('order', 'newest')
         federalRegisterUrl.searchParams.set('fields[]', ['document_number', 'title', 'signing_date', 'publication_date', 'president', 'html_url', 'pdf_url', 'abstract', 'body_html_url'].join(','))
@@ -133,19 +133,22 @@ export const GET = withSecurityAndValidation({
               }
             }
 
-            const executiveOrderData = {
+            // Build executive order data, filtering undefined values for Prisma strictness
+            const executiveOrderData: any = {
               documentNumber: doc.document_number,
               title: doc.title,
               signingDate: new Date(doc.signing_date),
               publicationDate: new Date(doc.publication_date),
               president: doc.president || 'Unknown',
               fullText: fullText || doc.title, // Fallback to title if no content
-              summary: doc.abstract,
-              htmlUrl: doc.html_url,
-              pdfUrl: doc.pdf_url,
               sourceSystem: 'federal-register',
               qualityScore: fullText ? 0.8 : 0.5, // Lower score if no full text
             }
+
+            // Only add optional fields if they are not undefined
+            if (doc.abstract !== undefined) executiveOrderData.summary = doc.abstract
+            if (doc.html_url !== undefined) executiveOrderData.htmlUrl = doc.html_url
+            if (doc.pdf_url !== undefined) executiveOrderData.pdfUrl = doc.pdf_url
 
             if (existingEO) {
               // Update existing record
